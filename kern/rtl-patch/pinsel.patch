@@ -1,0 +1,142 @@
+--- ../meridian/rtl/pinsel.sv	2026-10-08 14:52:42
++++ sim/rtl/pinsel.sv	2026-11-21 15:30:52
+@@ -105,6 +105,18 @@
+ 	// Chip-RAM, zweiter Port (nur lesen, ein Takt Latenz)
+ 	output reg [17:0] vram_addr,
+ 	input       [7:0] vram_q,
++`ifdef CHIPRAM_AUSSEN
++	// Elite II: das Chip-RAM liegt im DDR2. vram_re sagt, dass zu vram_addr ein
++	// Byte gebraucht wird; solange vram_warten steht, ruht der Leseablauf ganz
++	// (Pipeline und Zustand), nur der Zeilenwechsel laeuft weiter.
++	output            vram_re,
++	output            vram_strom,
++	input             vram_warten,
++	// Vorauslesen: die Musterzeile einer kommenden Kachel, damit mer_chipram mehrere Fehlgriffe zugleich holt
++	output     [17:0] vram_vor_addr,
++	output            vram_vor,
++	input             vram_vor_ok,
++`endif
+ 
+ 	// Bildausgabe
+ 	output reg        ce_pix,
+@@ -519,6 +531,50 @@
+ reg  [8:0] iss;                   // naechster Index
+ reg  [8:0] iss_n;                 // Anzahl
+ reg        p1_v, p2_v;
++`ifdef CHIPRAM_AUSSEN
++assign vram_re = p1_v;
++// Fortlaufend gelesen wird in HOLEN1 (Zeichen und Farben, Kachelnummern) und in STROM (Bitmaps): jedes Byte
++// einmal je Zeile, die Kachelzeile danach nicht mehr bis zum naechsten Bild. Im Zwischenspeicher von
++// mer_chipram verdraengten diese Zeilen die Muster (HOLEN2), die jede Kachelzeile wieder braucht - auf der
++// Elite II wurden so Zeilen am Anfang einer Kachelreihe nicht fertig (Luftkutsche, 21.11.2026). mer_chipram
++// legt Stromzugriffe in einen eigenen kleinen Puffer. p1_v gehoert immer zum Zustand st: HOLEN1 geht erst
++// in HOLEN2 ueber, wenn die Lesepipeline leer ist.
++assign vram_strom = (st == S_HOLEN1) || (st == S_STROM);
++// Vorauslesen in HOLEN2 der Kacheln (21.11.2026): PINSEL haelt bei jedem Fehlgriff an und wartet ihn ab, eine
++// Kachelreihe mit vielen neuen Mustern kostet so N mal die Antwortzeit des DDR2 (0,3-0,85 us) - am Titelbild von
++// Luftkutsche 17 Fehlgriffe in einer Zeile, ~400 Takte. Die Kachelnummern stehen nach HOLEN1 alle in buf_a/buf_b;
++// vk laeuft deshalb unabhaengig von vram_warten voraus und nennt mer_chipram je Kachel ihre Musterzeile, hoechstens
++// acht Kacheln vor der, die gerade gelesen wird (weiter voraus koennte eine Zeile eine noch gebrauchte verdraengen).
++// mer_chipram holt bis zu vier Zeilen gleichzeitig; vram_vor_ok heisst: da, schon unterwegs oder jetzt bestellt.
++reg  [6:0] vk;
++wire [7:0] vk_lo = buf_a[vk];
++wire [7:0] vk_hi = buf_b[vk];
++wire [2:0] vk_ty = vk_hi[3] ? ~wy[2:0] : wy[2:0];
++assign vram_vor_addr = l_muster + {3'd0, vk_hi[1:0], vk_lo, vk_ty, 2'b00};
++assign vram_vor = (st == S_HOLEN2) && (l_typ == 3'd2) && (vk < 7'd41) && (vk <= iss[8:2] + 7'd8);
++always @(posedge clk) begin
++	if (st != S_HOLEN2) vk <= 7'd0;
++	else if (vram_vor && vram_vor_ok) vk <= vk + 7'd1;
++end
++`ifdef VERILATOR
++// Nur Simulation: eine Zeile, die beim Zeilenwechsel noch nicht fertig gemalt ist (dann steht hinten im
++// Zeilenpuffer noch die vorige), mit den Wartetakten der Zeile je Phase.
++integer sonde_w1 = 0, sonde_w2 = 0, sonde_unfertig = 0;
++always @(posedge clk) begin
++	if (ce_pix && line_end) begin
++		if (st != S_IDLE && !reset) begin
++			sonde_unfertig = sonde_unfertig + 1;
++			$display("PINSEL UNFERTIG zeile=%0d st=%0d ebene=%0d x=%0d warten holen1=%0d holen2=%0d", r_line, st, ebene, x, sonde_w1, sonde_w2);
++		end
++		sonde_w1 = 0; sonde_w2 = 0;
++	end else if (vram_warten) begin
++		if (st == S_HOLEN1) sonde_w1 = sonde_w1 + 1;
++		else if (st == S_HOLEN2) sonde_w2 = sonde_w2 + 1;
++	end
++end
++final $display("PINSEL unfertige Zeilen: %0d", sonde_unfertig);
++`endif
++`endif
+ reg  [8:0] p1_i, p2_i;
+ reg  [8:0] x;                     // Malposition 0..319
+ reg  [7:0] strom_halb;            // Bitmap 16: zweites Pixel
+@@ -607,6 +663,9 @@
+ 	lbw_u <= 1'b0;
+ 
+ 	// Lesepipeline: Daten zwei Takte nach der Adresse abholen
++`ifdef CHIPRAM_AUSSEN
++	if (!vram_warten) begin
++`endif
+ 	p2_v <= p1_v;
+ 	p2_i <= p1_i;
+ 	p1_v <= 1'b0;
+@@ -633,6 +692,9 @@
+ 		punkt(strom_x, strom_halb, strom_halb, strom_halb[3:0] == 4'd0, strom_halb[3:0] == 4'd0);
+ 		strom_rest <= 1'b0;
+ 	end
++`ifdef CHIPRAM_AUSSEN
++	end
++`endif
+ 
+ 	// Ablauf
+ 	if (ce_pix && line_end) begin
+@@ -652,7 +714,11 @@
+ 		end
+ 		else st <= S_IDLE;
+ 	end
++`ifdef CHIPRAM_AUSSEN
++	else if (!vram_warten) begin
++`else
+ 	else begin
++`endif
+ 		case (st)
+ 			S_START: begin
+ 				l_typ    <= z_typ[ebene];
+@@ -770,10 +836,24 @@
+ reg  [9:0] lx;                            // Punkt in der Zeile (verzoegert)
+ reg  [1:0] lz;                            // Zeilenplatz 0-2 (fuer y)
+ reg        lhbl;
++`ifdef HOF_BRAM
++// XC7A50T (Probe 19.11.2026): die drei Zeilenspeicher in Block-RAM statt LUT-RAM. Alle drei werden an lx gelesen,
++// gewaehlt wird hinter dem Register - gleiche Latenz wie unten, lz wechselt nur im Austastbereich.
++(* ram_style = "block" *) reg [23:0] hz0 [0:1023];
++(* ram_style = "block" *) reg [23:0] hz1 [0:1023];
++(* ram_style = "block" *) reg [23:0] hz2 [0:1023];
++reg [23:0] hq0, hq1, hq2;
++wire [23:0] lq1, lq2;
++`else
+ reg [23:0] hz0 [0:639], hz1 [0:639], hz2 [0:639];   // Hof der letzten Zeilen
+ reg [23:0] lq1, lq2;                      // y-1, y-2
++`endif
+ wire [1:0] lz1 = (lz == 2'd0) ? 2'd2 : lz - 2'd1;
+ wire [1:0] lz2 = (lz1 == 2'd0) ? 2'd2 : lz1 - 2'd1;
++`ifdef HOF_BRAM
++assign lq1 = (lz1 == 2'd0) ? hq0 : (lz1 == 2'd1) ? hq1 : hq2;
++assign lq2 = (lz2 == 2'd0) ? hq0 : (lz2 == 2'd1) ? hq1 : hq2;
++`endif
+ integer    li;
+ 
+ function [7:0] hof_dazu(input [7:0] bild, input [7:0] m2, input [7:0] m1, input [7:0] h0, input [3:0] st);
+@@ -824,8 +904,12 @@
+ 			if (lz == 2'd1) hz1[lx] <= lh;
+ 			if (lz == 2'd2) hz2[lx] <= lh;
+ 		end
++`ifdef HOF_BRAM
++		hq0 <= hz0[lx]; hq1 <= hz1[lx]; hq2 <= hz2[lx];
++`else
+ 		lq1 <= (lz1 == 2'd0) ? hz0[lx] : (lz1 == 2'd1) ? hz1[lx] : hz2[lx];
+ 		lq2 <= (lz2 == 2'd0) ? hz0[lx] : (lz2 == 2'd1) ? hz1[lx] : hz2[lx];
++`endif
+ 		lh2 <= lh;
+ 		lb2 <= lb1;
+ 		// Ausgabe: Bild plus Hof mal Staerke - Leuchtpunkte selbst behalten

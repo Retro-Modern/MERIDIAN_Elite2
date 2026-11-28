@@ -1,0 +1,478 @@
+--- ../meridian/rtl/meridian_core.sv	2026-11-13 14:34:13
++++ sim/rtl/meridian_core.sv	2026-11-21 15:30:52
+@@ -107,6 +107,52 @@
+ 	output        sd_dq_oe,
+ 	input  [15:0] sd_dq_i,
+ 
++`ifdef CHIPRAM_AUSSEN
++	// Chip-RAM ausserhalb (Elite II: DDR2 hinter Zwischenspeichern, kern/trx/mer_chipram.v).
++	// Port A: pro Takt EIN Zugriff. ext_pa_re sagt, ob die Lesedaten gebraucht werden;
++	// ext_pa_treffer (kombinatorisch aus ext_pa_addr) sagt, ob sie da sind; ext_pa_platz,
++	// ob ein Schreibzugriff angenommen wird. ext_ram_q = Daten zur Adresse des Vortakts.
++	output [17:0] ext_pa_addr,
++	output  [7:0] ext_pa_din,
++	output        ext_pa_we,
++	output        ext_pa_re,
++	input         ext_pa_treffer,
++	input         ext_pa_platz,
++	input   [7:0] ext_ram_q,
++	// Port B (PINSEL): ext_vram_warten haelt PINSELs Leseablauf an
++	output [17:0] ext_vram_addr,
++	output        ext_vram_re,
++	output        ext_vram_strom,           // der Zugriff gehoert zu einem fortlaufenden Strom (Karte, Text, Bitmap)
++	output [17:0] ext_vram_vor_addr,        // Vorauslesen der Musterzeilen (pinsel.sv)
++	output        ext_vram_vor,
++	input         ext_vram_vor_ok,
++	input         ext_vram_warten,
++	input   [7:0] ext_vram_q,
++`endif
++`ifdef ROM_AUSSEN
++	input   [7:0] ext_rom_q_rom, ext_rom_q_brom, ext_rom_q_dosrom, ext_rom_q_songrom, ext_rom_q_werkrom,
++`endif
++`ifdef ZUSATZ_AUSSEN
++	// ZUSATZ ohne SDRAM: der Umschalt-Handschlag von zusatz.sv nach aussen (mer_zusatz am DDR2);
++	// sd_* bleiben dann ruhig
++	output        ext_z_reset,
++	output        ext_z_req_t,
++	output [23:0] ext_z_adr,
++	output        ext_z_we,
++	output  [7:0] ext_z_din,
++	output        ext_z_w16,
++	output [15:0] ext_z_din16,
++	input         ext_z_ack_t,
++	input   [7:0] ext_z_q,
++	input  [15:0] ext_z_q16,
++`endif
++`ifdef SID_AUSSEN
++	// Elite II: die SID-Sockel der Platine als Seite $00:CE00 (mer_sid.v, dort die Belegung). Nur die CPU.
++	output        ext_sid_we,
++	output  [7:0] ext_sid_adr,
++	output  [7:0] ext_sid_din,
++	input   [7:0] ext_sid_q,
++`endif
+ 	output [23:0] dbg_addr,     // fuer die Simulation
+ 	output        dbg_ce,
+ 	output        dbg_we,
+@@ -155,24 +201,76 @@
+ wire        b_ddr_rd, b_ddr_busy, b_ddr_ready;
+ wire [63:0] b_ddr_dout;
+ wire  [7:0] netz_dout;
++`ifdef CHIPRAM_AUSSEN
++// Chip-RAM im DDR2: Lesen in cyc 1 ohne Treffer -> in cyc 2 nicht uebernehmen,
++// der Buszyklus wiederholt sich, bis die Zeile da ist. Schreiben in cyc 2 nur
++// mit Platz in der Warteschlange.
++wire        c_fehl;
++wire        c_voll;
++wire        cpu_rdy = !halt && !halt_d && !z_warten && !n_warten && !c_fehl && !c_voll;
++`else
+ wire        cpu_rdy = !halt && !halt_d && !z_warten && !n_warten;
++`endif
++
++`ifdef SCHUB
++// SCHUB (RV32IM, schub.sv) leiht sich den Bus der CPU fuer Zugriffe unterhalb von Bank $04 und auf $FD/$FF, wie im
++// MiSTer-Kern mit SCHUB (MERIDIAN_SCHUB_MiSTer, rtl/meridian_core.sv): gewechselt wird nur am Ende eines
++// fertigen Bytezugriffs, die Warte- und Haltelogik gilt fuer beide.
++wire [23:0] native_a;
++wire  [7:0] native_dout;
++wire        native_we_n, native_vda, native_vpa;
++wire        s_req, s_we, s_active, s_busy;
++wire        sf_req, sf_we, sf_w16, sf_ack;
++wire [23:0] sf_addr;
++wire [15:0] sf_din;
++wire [23:0] s_addr;
++wire  [7:0] s_din, s_reg_q;
++wire        s_enabled;
++reg         s_owner = 1'b0;
++assign a        = s_owner ? s_addr : native_a;
++assign cpu_dout = s_owner ? s_din : native_dout;
++assign cpu_we_n = s_owner ? !s_we : native_we_n;
++assign vda      = s_owner ? 1'b1 : native_vda;
++assign vpa      = s_owner ? 1'b0 : native_vpa;
++wire        s_ack   = s_owner && cpu_ce && cpu_rdy;
++always @(posedge clk) begin
++	if (!cpu_rst_n) s_owner <= 1'b0;
++	else if (cpu_ce && cpu_rdy) begin
++		if (s_owner) s_owner <= 1'b0;
++		else if (s_req) s_owner <= 1'b1;
++	end
++end
++`endif
+ 
+ P65C816 cpu
+ (
+ 	.CLK(clk),
+ 	.RST_N(cpu_rst_n),
+ 	.CE(cpu_ce),
++`ifdef SCHUB
++	.RDY_IN(cpu_rdy && !s_owner),
++`else
+ 	.RDY_IN(cpu_rdy),
++`endif
+ 	.NMI_N(nmi_n && !schritt_nmi),
+ 	.IRQ_N(~(irq && !schritt_scharf)),
+ 	.ABORT_N(1'b1),
+ 	.D_IN(cpu_din),
++`ifdef SCHUB
++	.D_OUT(native_dout),
++	.A_OUT(native_a),
++	.WE(native_we_n),
++	.RDY_OUT(),
++	.VPA(native_vpa),
++	.VDA(native_vda),
++`else
+ 	.D_OUT(cpu_dout),
+ 	.A_OUT(a),
+ 	.WE(cpu_we_n),
+ 	.RDY_OUT(),
+ 	.VPA(vpa),
+ 	.VDA(vda),
++`endif
+ 	.MLB(),
+ 	.VPB(),
+ 	.I_FLAG()
+@@ -201,6 +299,12 @@
+ wire is_zus = (a[23:16] >= 8'h04) && !is_brom && !is_netz;
+ wire is_sys = bank0 && (a[15:8] == 8'hC8);
+ wire is_truhe = bank0 && (a[15:8] == 8'hC9);          // TRUHE: Register
++`ifdef SCHUB
++wire is_schub = bank0 && (a[15:8] == 8'hCD);          // SCHUB: Register (schub.sv)
++`endif
++`ifdef SID_AUSSEN
++wire is_sid = bank0 && (a[15:8] == 8'hCE);            // SID-Sockel (nur Elite II); $CD gehoert SCHUB wie im MiSTer
++`endif
+ wire is_tpuf  = bank0 && (a[15:9] == 7'b1100_101);    // TRUHE: Puffer $CA00-$CBFF
+ 
+ // SYSTEM ($C800), Bit 0: SPIEGEL. Bank 1 zeigt in $0000-$1FFF dieselben
+@@ -233,7 +337,11 @@
+ reg  [1:0] s_n;
+ reg        s_status;
+ reg  [3:0] s_halten;
++`ifdef SCHUB
++wire       s_takt  = cpu_ce && cpu_rdy && !s_owner;   // SCHUBs Buszyklen zaehlen nicht mit
++`else
+ wire       s_takt  = cpu_ce && cpu_rdy;
++`endif
+ wire       s_lesen = s_takt && vda && !vpa && cpu_we_n;
+ wire       s_letzt = (s_zust == 2'd2) && s_lesen && (s_n == (s_emu ? 2'd2 : 2'd3));
+ assign     schritt_nmi    = s_letzt || (s_halten != 4'd0);
+@@ -292,7 +400,9 @@
+ // lesend fuer PINSEL. Beim Schreiben liefert Port A die neuen Daten ("new
+ // data") - nur so passt es in die M10K-Bloecke. Mit "alte Daten lesen" legte
+ // Quartus das ganze RAM doppelt an.
++`ifndef CHIPRAM_AUSSEN
+ reg  [7:0] ram [0:262143];
++`endif
+ reg  [7:0] ram_q;
+ wire [17:0] vram_addr;
+ reg  [7:0] vram_q;
+@@ -328,20 +438,59 @@
+ wire        cpu_liest = is_ram && (vda || vpa) && cpu_we_n;
+ wire        frei = !halt && ((cyc == 2'd0) || (cyc == 2'd1 && !cpu_liest) ||
+                              (cyc == 2'd2 && !(wr && is_ram)));
++`ifdef CHIPRAM_AUSSEN
++// Wer den Port will (ohne Ruecksicht auf den Zwischenspeicher) bestimmt die
++// Adresse; zugesagt wird nur mit Treffer (Lesen) bzw. Platz (Schreiben).
++// Sonst bleibt der Takt ungenutzt, und der Kunde fragt im naechsten wieder.
++wire        w_lot  = frei && lot_req;
++wire        w_org  = frei && !lot_req && org_req && !org_z;
++wire        w_kran = frei && !lot_req && !(org_req && !org_z) && kran_req && kran_chip;
++wire        g_lot  = w_lot && ext_pa_treffer;
++wire        g_org  = w_org && ext_pa_treffer;
++wire        g_kran = w_kran && (kran_we ? ext_pa_platz : ext_pa_treffer);
++reg         c_fehl_r;
++always @(posedge clk) c_fehl_r <= (cyc == 2'd1) && cpu_liest && !halt && !ext_pa_treffer;
++assign      c_fehl = c_fehl_r;
++assign      c_voll = !cpu_we_n && vda && is_ram && !ext_pa_platz;
++`else
+ wire        g_lot  = frei && lot_req;
+ wire        g_org  = frei && !lot_req && org_req && !org_z;
+ wire        g_kran = frei && !lot_req && !(org_req && !org_z) && kran_req && kran_chip;
++`endif
+ reg         a_lot, a_org, a_kran;
+ always @(posedge clk) begin
+ 	a_lot  <= g_lot;
+ 	a_org  <= g_org;
+ 	a_kran <= g_kran && !kran_we;              // nur Lesen meldet Daten
+ end
++`ifdef CHIPRAM_AUSSEN
++wire [17:0] pa_addr = halt ? lade_addr : w_lot ? lot_addr : w_org ? org_addr[17:0] :
++                      w_kran ? kran_addr[17:0] : cpu_ram_a;
++wire  [7:0] pa_din  = halt ? lade_data : w_kran ? kran_wdat : cpu_dout;
++wire        pa_we   = halt ? lade_we   : g_kran ? kran_we : (wr && is_ram);
++wire        pa_re   = !halt && (w_lot || w_org || (w_kran && !kran_we) ||
++                                (cyc == 2'd1 && cpu_liest));
++`else
+ wire [17:0] pa_addr = halt ? lade_addr : g_lot ? lot_addr : g_org ? org_addr[17:0] :
+                       g_kran ? kran_addr[17:0] : cpu_ram_a;
+ wire  [7:0] pa_din  = halt ? lade_data : g_kran ? kran_wdat : cpu_dout;
+ wire        pa_we   = halt ? lade_we   : g_kran ? kran_we : (wr && is_ram);
++`endif
+ 
++`ifdef CHIPRAM_AUSSEN
++// Elite II: Chip-RAM liegt ausserhalb (DDR2 mit Zwischenspeichern). Die
++// Daten kommen dort schon einen Takt nach der Adresse aus einem Register
++// (beim Schreiben die neuen), hier also ohne weiteres Register.
++assign ext_pa_addr = pa_addr;
++assign ext_pa_din  = pa_din;
++assign ext_pa_we   = pa_we;
++assign ext_pa_re   = pa_re;
++assign ext_vram_addr = vram_addr;
++always @(*) begin
++	ram_q  = ext_ram_q;
++	vram_q = ext_vram_q;
++end
++`else
+ always @(posedge clk) begin
+ 	if (pa_we) begin
+ 		ram[pa_addr] <= pa_din;
+@@ -351,39 +500,72 @@
+ end
+ 
+ always @(posedge clk) vram_q <= ram[vram_addr];
++`endif
+ 
++`ifdef CHIPRAM_AUSSEN
++// Laden aus dem Menue schreibt ohne Rueckfrage ins Chip-RAM: bei voller
++// Warteschlange haelt ioctl_wait den Lader an.
++wire bote_ioctl_wait;
++assign ioctl_wait = bote_ioctl_wait || !ext_pa_platz;
++`endif
++
+ //////////////////////////////  ROM  ////////////////////////////////////////
+ 
++`ifdef ROM_AUSSEN
++reg [7:0] rom_q;
++always @(posedge clk) rom_q <= ext_rom_q_rom;
++`else
+ reg [7:0] rom [0:16383];
+ reg [7:0] rom_q;
+ initial $readmemh(ROM_FILE, rom);
+ always @(posedge clk) rom_q <= rom[a[13:0]];
++`endif
+ 
+ // BASIC-ROM: Microsoft BASIC 1.1 fuer MERIDIAN, 16 KB in Bank $FF
++`ifdef ROM_AUSSEN
++reg [7:0] brom_q;
++always @(posedge clk) brom_q <= ext_rom_q_brom;
++`else
+ reg [7:0] brom [0:16383];
+ reg [7:0] brom_q;
+ initial $readmemh(BASIC_FILE, brom);
+ always @(posedge clk) brom_q <= brom[a[13:0]];
++`endif
+ 
+ // DOS-ROM: Bank $FF ab $4000 (Etappe 10) - Dateisystem und weitere Dienste,
+ // aufgerufen im nativen Modus per JSL
++`ifdef ROM_AUSSEN
++reg [7:0] dos_q;
++always @(posedge clk) dos_q <= ext_rom_q_dosrom;
++`else
+ reg [7:0] dosrom [0:16383];
+ reg [7:0] dos_q;
+ initial $readmemh(DOS_FILE, dosrom);
+ always @(posedge clk) dos_q <= dosrom[a[13:0]];
++`endif
+ 
+ // SONG-ROM: Bank $FF ab $8000 (MERIDIAN 1.0) - der Abspieler von TAKTSTOCK
+ // fuer BASIC SONG
++`ifdef ROM_AUSSEN
++reg [7:0] song_q;
++always @(posedge clk) song_q <= ext_rom_q_songrom;
++`else
+ reg [7:0] songrom [0:16383];
+ reg [7:0] song_q;
+ initial $readmemh(SONG_FILE, songrom);
+ always @(posedge clk) song_q <= songrom[a[13:0]];
++`endif
+ 
+ // WERKSTATT-ROM: Bank $FF ab $C000 (MERIDIAN 1.0) - die Werkzeuge am Geraet
++`ifdef ROM_AUSSEN
++reg [7:0] werk_q;
++always @(posedge clk) werk_q <= ext_rom_q_werkrom;
++`else
+ reg [7:0] werkrom [0:16383];
+ reg [7:0] werk_q;
+ initial $readmemh(WERK_FILE, werkrom);
+ always @(posedge clk) werk_q <= werkrom[a[13:0]];
++`endif
+ 
+ //////////////////////////////  PINSEL  /////////////////////////////////////
+ 
+@@ -408,6 +590,14 @@
+ 	.kob_we(we_kob),
+ 	.vram_addr(vram_addr),
+ 	.vram_q(vram_q),
++`ifdef CHIPRAM_AUSSEN
++	.vram_re(ext_vram_re),
++	.vram_strom(ext_vram_strom),
++	.vram_vor_addr(ext_vram_vor_addr),
++	.vram_vor(ext_vram_vor),
++	.vram_vor_ok(ext_vram_vor_ok),
++	.vram_warten(ext_vram_warten),
++`endif
+ 	.ce_pix(ce_pix),
+ 	.hblank(hblank),
+ 	.vblank(vblank),
+@@ -476,7 +666,11 @@
+ 	.zus_addr(bote_zaddr),
+ 	.zus_data(bote_zdata),
+ 	.zus_gnt(g_bote_z),
++`ifdef CHIPRAM_AUSSEN
++	.ioctl_wait(bote_ioctl_wait),
++`else
+ 	.ioctl_wait(ioctl_wait),
++`endif
+ 	.reg_addr(a[7:0]),
+ 	.reg_din(cpu_dout),
+ 	.reg_dout(bot_dout),
+@@ -523,6 +717,11 @@
+ (
+ 	.clk(clk),
+ 	.reset(!cpu_rst_n),
++`ifdef SCHUB
++	.schub_enabled(s_enabled),     // Spaltenkopie (Modusbit 3) nur mit SCHUB, wie im MiSTer-Kern
++`else
++	.schub_enabled(1'b0),
++`endif
+ 	.reg_addr(io_a[7:0]),
+ 	.reg_din(io_d),
+ 	.reg_dout(kran_dout),
+@@ -605,7 +804,7 @@
+ reg  [15:0] wp_daten;
+ reg         z_ack24;
+ reg         z_laeuft = 1'b0;            // ein Auftrag ist unterwegs ...
+-reg   [1:0] z_wer;                      // ... von 0: CPU, 1: KRAN/BOTE, 2: ORGEL, 3: Echo
++reg   [2:0] z_wer;                      // ... von 0: CPU, 1: KRAN/BOTE, 2: ORGEL, 3: Echo, 4: SCHUB
+ reg         z_w16;                      // Wort schreiben (Echo)
+ reg  [15:0] z_din16;
+ reg         z_cpu_an, z_cpu_da;         // CPU: Auftrag gestellt / Lesedaten da
+@@ -629,14 +828,29 @@
+ assign      g_echo_z   = echo_req && z_bereit && !g_bote_z && !g_org_z;
+ assign      a_echo_z   = z_erledigt && z_wer == 2'd3;
+ wire        z_cpu_geht = zus_zugriff && !cpu_treffer && !cpu_schutz && !z_cpu_an && z_bereit && cyc != 2'd2 && !g_bote_z && !g_org_z && !g_echo_z;
+-wire        g_kran_zs  = kran_req && !kran_chip && !kran_treffer && !kran_schutz && z_bereit && !z_cpu_geht && !g_bote_z && !g_org_z && !g_echo_z;
++`ifdef SCHUB
++// SCHUB am Zusatzspeicher (ganze Halbwoerter, ohne den Bus der CPU): nach CPU, vor KRAN. Schreibt er ins Modul, wird
++// still quittiert wie bei der CPU.
++reg         sf_pending = 1'b0;
++wire        sf_protected = sf_req && sf_we && modul_da && sf_addr[23:22] == 2'b01;
++wire        g_schub_z  = sf_req && !sf_protected && !sf_pending && z_bereit && !g_bote_z && !g_org_z && !g_echo_z && !z_cpu_geht;
++assign      sf_ack     = (z_erledigt && z_wer == 3'd4) || (sf_protected && !sf_pending);
++always @(posedge clk) begin
++	if (z_erledigt && z_wer == 3'd4) sf_pending <= 1'b0;
++	if (g_schub_z) sf_pending <= 1'b1;
++	if (reset_z) sf_pending <= 1'b0;
++end
++`else
++wire        g_schub_z  = 1'b0;
++`endif
++wire        g_kran_zs  = kran_req && !kran_chip && !kran_treffer && !kran_schutz && z_bereit && !z_cpu_geht && !g_schub_z && !g_bote_z && !g_org_z && !g_echo_z;
+ reg         a_kran_wp;                  // Treffer: Daten im naechsten Takt
+ reg   [7:0] kran_wp_q;
+ assign      g_kran_z   = g_kran_zs || kran_treffer || kran_schutz;
+ assign      a_kran_z   = (z_erledigt && z_wer == 2'd1 && !z_we) || a_kran_wp;
+ assign      kran_z_q   = a_kran_wp ? kran_wp_q : z_q24;
+ // Kommt ein gelesenes Wort gerade an, gilt fuer Schreibzugriffe schon seine Adresse
+-wire        wp_neu     = z_erledigt && !z_we && z_wer[1] == 1'b0;
++wire        wp_neu     = z_erledigt && !z_we && z_wer < 3'd2;
+ wire        wp_g_n     = wp_neu || wp_gueltig;
+ wire [22:0] wp_adr_n   = wp_neu ? z_adr[23:1] : wp_adr;
+ // Lesedaten der CPU gelten schon in dem Takt, in dem sie ankommen (z_q24)
+@@ -655,7 +869,7 @@
+ 			z_cpu_da <= 1'b1;
+ 			z_cpu_q  <= z_q24;
+ 		end
+-		if (!z_we && z_wer[1] == 1'b0) begin    // gelesenes Wort merken (nicht ORGEL/Echo)
++		if (!z_we && z_wer < 3'd2) begin        // gelesenes Wort merken (nicht ORGEL/Echo/SCHUB)
+ 			wp_gueltig <= 1'b1;
+ 			wp_adr     <= z_adr[23:1];
+ 			wp_daten   <= z_q16_24;
+@@ -711,6 +925,20 @@
+ 		z_wer    <= 2'd0;
+ 		z_cpu_an <= 1'b1;
+ 	end
++`ifdef SCHUB
++	else if (g_schub_z) begin
++		z_adr    <= sf_addr;
++		z_we     <= sf_we;
++		z_w16    <= sf_we && sf_w16;
++		z_din    <= sf_din[7:0];
++		z_din16  <= sf_din;
++		z_req_t  <= ~z_req_t;
++		z_laeuft <= 1'b1;
++		z_wer    <= 3'd4;
++		if (sf_we && wp_g_n && sf_addr[23:1] == wp_adr_n)
++			wp_gueltig <= 1'b0;
++	end
++`endif
+ 	else if (g_kran_zs) begin
+ 		z_adr    <= kran_addr;
+ 		z_we     <= kran_we;
+@@ -734,6 +962,24 @@
+ 	end
+ end
+ 
++`ifdef ZUSATZ_AUSSEN
++assign ext_z_reset = reset_z;
++assign ext_z_req_t = z_req_t;
++assign ext_z_adr   = z_adr;
++assign ext_z_we    = z_we;
++assign ext_z_din   = z_din;
++assign ext_z_w16   = z_w16;
++assign ext_z_din16 = z_din16;
++assign z_ack_t     = ext_z_ack_t;
++`ifdef SID_AUSSEN
++assign ext_sid_we  = wr && is_sid;
++assign ext_sid_adr = a[7:0];
++assign ext_sid_din = cpu_dout;
++`endif
++assign z_q         = ext_z_q;
++assign z_q16       = ext_z_q16;
++assign {sd_a, sd_ba, sd_ncs, sd_nras, sd_ncas, sd_nwe, sd_dqml, sd_dqmh, sd_dq_o, sd_dq_oe} = {13'd0, 2'd0, 6'b111111, 16'd0, 1'b0};
++`else
+ zusatz zusatz
+ (
+ 	.clk(clk48),
+@@ -760,6 +1006,7 @@
+ 	.sd_dq_oe(sd_dq_oe),
+ 	.sd_dq_i(sd_dq_i)
+ );
++`endif
+ 
+ //////////////////////////////  TRUHE  //////////////////////////////////////
+ 
+@@ -820,6 +1067,21 @@
+ 
+ //////////////////////////////  Datenbus zur CPU  ///////////////////////////
+ 
++`ifdef SCHUB
++//////////////////////////////  SCHUB  //////////////////////////////////////
++// Kein OSD auf der Elite II: eingeschaltet, laufen muss er die Software lassen (Register $CD08).
++schub schub (
++	.clk(clk), .reset(!cpu_rst_n), .osd_enable(1'b1),
++	.reg_addr(a[7:0]), .reg_din(cpu_dout), .reg_we(wr && is_schub),
++	.reg_re(cpu_ce && cpu_rdy && cpu_we_n && is_schub && vda), .reg_dout(s_reg_q),
++	.timer_irq(irq_pfo), .mem_req(s_req), .mem_addr(s_addr), .mem_we(s_we),
++	.mem_din(s_din), .mem_ack(s_ack), .mem_q(cpu_din), .active(s_active), .busy(s_busy),
++	.enabled_state(s_enabled), .osd_update(),
++	.fast_req(sf_req), .fast_we(sf_we), .fast_w16(sf_w16), .fast_addr(sf_addr),
++	.fast_din(sf_din), .fast_ack(sf_ack), .fast_q(z_q16_24)
++);
++`endif
++
+ always @* begin
+ 	if (is_rom)      cpu_din = rom_q;
+ 	else if (is_ram) cpu_din = ram_q;
+@@ -834,6 +1096,12 @@
+ 	else if (is_netz) cpu_din = netz_dout;
+ 	else if (is_brom) cpu_din = (a[15:14] == 2'b00) ? brom_q : (a[15:14] == 2'b01) ? dos_q : (a[15:14] == 2'b10) ? song_q : werk_q;
+ 	else if (is_truhe || is_tpuf) cpu_din = truhe_dout;
++`ifdef SCHUB
++	else if (is_schub) cpu_din = s_reg_q;
++`endif
++`ifdef SID_AUSSEN
++	else if (is_sid) cpu_din = ext_sid_q;
++`endif
+ 	else if (is_sys && a[7:0] == 8'h00) cpu_din = {6'b0, s_status, sys_spiegel};
+ 	else             cpu_din = 8'hFF;
+ end
