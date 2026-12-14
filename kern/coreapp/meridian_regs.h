@@ -66,6 +66,7 @@
 #define MER_MAUS_BTN    0x188          // b0 links, b1 rechts, b2 Mitte
 #define MER_MAUS_DX     0x189          // -127..127
 #define MER_MAUS_DY     0x18A          // -127..127, +dY nach unten wie USB (die Huelle dreht es fuer PS/2)
+#define MER_MAUS_RAD    0x18B          // +1 eine Raste nach vorn, -1 zurueck; schickt ein eigenes Paket (Huelle ab Lauf 34, vorher ohne Wirkung)
 #define MER_LAUFWERKE   3              // 0 Spielstand des Moduls, 1 und 2 Disketten oder Platten
 
 // Das DDR2 als Versatz im Fenster der Anwendung (CoreIo::ddr_read/ddr_write): Versatz = DDR2-Byte - 0x01000000

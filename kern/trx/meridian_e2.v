@@ -271,7 +271,7 @@ module meridian_e2 (
     ) m (
         .clk(clk24), .clk48(clk48), .clk_sd(cpu_clk),   // clk_sd: die Seite des Rahmenwerks spielt die Anwendung ueber mer_regs
         .reset(m_reset), .pal(~ntsc_s[1]),
-        .ps2_key(ps2_key), .ps2_mouse(ps2_mouse_w), .ps2_mouse_ext(8'd0), .rtc({uhr_s[2], 13'd0, r_uhr[50:0]}),
+        .ps2_key(ps2_key), .ps2_mouse(ps2_mouse_w), .ps2_mouse_ext({{7{ps2_mouse_w[7]}}, ps2_mouse_w[6]}), .rtc({uhr_s[2], 13'd0, r_uhr[50:0]}),
         // Host (c64_joy*, wie am C64): Bit 0 hoch, 1 runter, 2 links, 3 rechts, 4 Feuer. MERIDIAN (pforte $08, JOY()):
         // Bit 0 rechts, 1 links, 2 runter, 3 hoch, 4 Feuer. Bis Lauf 17 gingen die Bits unveraendert durch - nie geprueft.
         .joy0({11'd0, joy1[4], joy1[0], joy1[1], joy1[2], joy1[3]}),

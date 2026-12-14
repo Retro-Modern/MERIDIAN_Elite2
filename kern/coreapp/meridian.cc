@@ -454,6 +454,7 @@ __attribute__((weak)) void meridian_draht_start(CoreCtx *) {}
 static void tasten_dienst(CoreCtx *c);
 static bool uhr_stellen(CoreCtx *c);
 static void sid_dienst(CoreCtx *c);
+static void rad_dienst(CoreCtx *c);
 
 // Ein Auftrag je Aufruf; o.more ruft gleich wieder (ein Spielstand oder ein Verzeichnis sind viele Auftraege hintereinander).
 static int op_dienst(CoreCtx *c, const OpArgs &, OpOut &o)
@@ -464,6 +465,7 @@ static int op_dienst(CoreCtx *c, const OpArgs &, OpOut &o)
     if (!zs->uhr_gestellt && uhr_stellen(c)) {      // einmal, sobald die Anwendung eine Zeit hat (SNTP kommt erst nach dem Start);
         zs->uhr_gestellt = true;                    // danach zaehlt pforte selbst, und ein Programm darf die Uhr verstellen
     }
+    rad_dienst(c);                                  // das Mausrad: eine Raste je Runde
     if (!c->frozen) {
         mouse_sink_pace(c);                         // die USB-Maus (und meridian.maus): hoechstens ein Paar je 2 ms
         tasten_dienst(c);                           // meridian.keys: ein Ereignis je 20 ms
@@ -637,6 +639,41 @@ static int op_maus(CoreCtx *, const OpArgs &a, OpOut &)
 {
     mouse_sink_motion((int)a.i(0), (int)a.i(1), (uint8_t)a.i(2));
     return OPE_OK;
+}
+
+// Das Mausrad (13.12.2026, ging vorher in keinem Programm). mousesink kennt kein Rad und der Haken des USB-Treibers auch
+// nicht; einbau.sh laesst usb_hid.cc die Rasten hierher melden (schwach gebunden, die Host-App hat die Funktion nicht).
+// Gezaehlt wird je Schreiber fuer sich (USB-Task, REST), gelesen nur im Dienst: so braucht es keine Sperre.
+static volatile uint32_t rad_usb, rad_netz;         // Summe der Rasten, +1 nach vorn
+static uint32_t rad_weg;                            // davon schon beim Rechner (oder verfallen)
+
+extern "C" void meridian_mausrad(int rasten)
+{
+    rad_usb = rad_usb + (uint32_t)rasten;
+}
+
+static int op_mausrad(CoreCtx *, const OpArgs &a, OpOut &)
+{
+    rad_netz = rad_netz + (uint32_t)a.i(0);
+    return OPE_OK;
+}
+
+// Eine Raste je Runde (alle 10 ms): ein Paket traegt nur eine. Im offenen Menue gedrehte verfallen, und mehr als 16 laufen
+// nicht nach - sonst rollte es nach einem schnellen Dreh noch weiter.
+static void rad_dienst(CoreCtx *c)
+{
+    int32_t n = (int32_t)(rad_usb + rad_netz - rad_weg);
+    if (c->frozen) {
+        rad_weg += (uint32_t)n;
+        return;
+    }
+    if (n > 16) { rad_weg += (uint32_t)(n - 16); n = 16; }
+    if (n < -16) { rad_weg += (uint32_t)(n + 16); n = -16; }
+    if (n) {
+        int s = n > 0 ? 1 : -1;
+        c->io->wr(MER_MAUS_RAD, (uint8_t)(int8_t)s);
+        rad_weg += (uint32_t)s;
+    }
 }
 
 // Ein wartendes Tasten-Ereignis ausgeben, wenn es an der Zeit ist (aus dem Dienst, alle 10 ms).
@@ -1384,6 +1421,8 @@ static void mer_register(OpRegistry &r)
     r.add_state("meridian.sid", st_sid);
     static const ArgSpec maus_args[] = { ARG_INT("dx", -4000, 4000), ARG_INT("dy", -4000, 4000), ARG_INT("tasten", 0, 7) };
     r.add_op("meridian.maus", maus_args, 3, op_maus);
+    static const ArgSpec rad_args[] = { ARG_INT("rasten", -16, 16) };
+    r.add_op("meridian.mausrad", rad_args, 1, op_mausrad);
     r.add_op("meridian.netz", netz_arg, 1, op_netz);
     static const ArgSpec lw_args[] = { ARG_PATH("path"), ARG_INT("unit", 1, 2) };
     static const ArgSpec unit_arg[] = { ARG_INT("unit", 1, 2) };

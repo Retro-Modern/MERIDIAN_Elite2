@@ -19,6 +19,7 @@
 #include "video.h"
 #include "meridian_sid.h"
 
+extern "C" void meridian_mausrad(int rasten);       // meridian.cc, ruft sonst usb_hid.cc
 extern const CoreDesc meridian_desc;              // steht nach einbau.sh auch in cores.h
 const CoreDesc *const core_table[] = { &meridian_desc, 0 };
 
@@ -130,7 +131,7 @@ struct MerIo : FakeIo {
     void on_wr(uint32_t reg, uint8_t v)
     {
         reg &= 0xFFF;
-        if (reg >= 0x188 && reg <= 0x18A) maus.push_back(std::make_pair((uint16_t)reg, v));
+        if (reg >= 0x188 && reg <= 0x18B) maus.push_back(std::make_pair((uint16_t)reg, v));
         if (reg == 0x1B0) sid_en.push_back(v);
         if (reg == 0x1B2) {                 // ein Auftrag an die SID-Bruecke: Art << 6 | Sockel << 5 | Register
             int art = v >> 6, so = (v >> 5) & 1;
@@ -1055,6 +1056,35 @@ int main()
         r.io.t += 10;
         CHECK_EQ(ops_call(&r.c, "meridian.dienst", 0, 0, &res), OPE_OK);
         CHECK_EQ((int)r.io.maus.size(), 3);
+    }
+
+    // ---- das Rad: eine Raste je Runde, REST und USB zusammen, hoechstens 16 nach; im Halt gedrehte verfallen
+    {
+        Rig r;
+        CHECK(r.boot());
+        auto runden = [&](int n) { for (int k = 0; k < n; k++) { r.io.t += 10; CHECK_EQ(ops_call(&r.c, "meridian.dienst", 0, 0, &res), OPE_OK); } };
+        runden(1);
+        r.io.maus.clear();
+        OpIn vor[1] = { in_int("rasten", 2) };
+        CHECK_EQ(ops_call(&r.c, "meridian.mausrad", vor, 1, &res), OPE_OK);
+        meridian_mausrad(1);
+        runden(1);
+        CHECK_EQ((int)r.io.maus.size(), 1);
+        runden(5);
+        CHECK_EQ((int)r.io.maus.size(), 3);
+        for (size_t k = 0; k < r.io.maus.size(); k++) { CHECK_EQ(r.io.maus[k].first, 0x18B); CHECK_EQ(r.io.maus[k].second, 0x01); }
+        r.io.maus.clear();
+        meridian_mausrad(-40);
+        runden(30);
+        CHECK_EQ((int)r.io.maus.size(), 16);
+        for (size_t k = 0; k < r.io.maus.size(); k++) CHECK_EQ(r.io.maus[k].second, 0xFF);
+        r.io.maus.clear();
+        r.c.frozen = true;
+        meridian_mausrad(3);
+        runden(2);
+        r.c.frozen = false;
+        runden(3);
+        CHECK_EQ((int)r.io.maus.size(), 0);
     }
 
     DONE("test_meridian");

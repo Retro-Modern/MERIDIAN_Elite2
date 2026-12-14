@@ -23,13 +23,14 @@ Questions and bug reports go to
 ## What you need
 
 - An **Ultimate 64 Elite II**.
-- The **TRX64U MultiCore host 0.2.1** on it, from
+- The **TRX64U MultiCore host 0.2.1 or newer** on it, from
   [Jondalar/TRX64U-MultiCore](https://github.com/Jondalar/TRX64U-MultiCore/releases).
   Installing it replaces the boot firmware. Your old firmware stays on the
   board as a core and can be started again. Read its `INSTALL.md` first.
   TRX64U itself names the C64 Ultimate as its tested board, and you leave
   the warranty of Gideon and Commodore when you install it. We run the
-  MERIDIAN core daily on an Elite II with host 0.2.1. **We have not tried
+  MERIDIAN core daily on an Elite II, since 13 December 2026 with host
+  0.3.1 (before that with 0.2.1). **We have not tried
   the C64 Ultimate.**
 - A USB stick or SD card, FAT32 or exFAT.
 - An HDMI screen. The core has no analogue picture.
@@ -73,6 +74,9 @@ HORIZONT goes in as a cartridge.
 **Keyboard:** the C64 keyboard of the Elite II is mapped like the MEGA65
 layout of the MiSTer version. **C=** plus a letter gives the umlauts, and
 **C=** plus **F1/F3/F5/F7** gives **F9–F12**.
+
+**Mouse:** a USB mouse works in HORIZONT and in BASIC
+(`MOUSE()`), and since the release of 2026-12-14 its wheel does too.
 
 ## Picture: full screen and the settings to check
 

@@ -134,6 +134,15 @@ done
 einfuegen "$ROOT/host-app/software/hostapp/legacy.cc" '    cfw_iprog_seq(p->flash_addr, seq);' \
     '    i2c->enable_scan(false, false);             // MERIDIAN-Einbau: Scanner aus, wieder geparkt wie in 0.2.0 (einbau.sh)'
 
+# Das Mausrad (13.12.2026): der Haken des USB-Treibers kennt nur Bewegung und Tasten. Die Rasten gehen daneben an
+# meridian_mausrad (meridian.cc): wie die Maus sie meldet, nach der eingestellten Drehrichtung, +1 nach vorn. Schwach
+# gebunden, weil die Host-App denselben Treiber ohne meridian.cc baut. Andere Kerne zaehlen nur mit, dort liest es niemand.
+U="$ROOT/host-app/software/io/usb/usb_hid.cc"
+einfuegen "$U" 'extern "C" bool userinterface_any_menu_active(void) __attribute__((weak));' \
+    'extern "C" void meridian_mausrad(int rasten) __attribute__((weak));   // MERIDIAN-Einbau: das Mausrad (einbau.sh)'
+einfuegen "$U" '        if (usb_hid_mouse_sink) {' \
+    '            if (meridian_mausrad && wheel_v) meridian_mausrad(HidMouseInterpreter::applyWheelDirection(wheel_v, reversed_wheel));   // MERIDIAN-Einbau'
+
 # Netzstroeme (stream.start_to): netops.cc baut die Paketkoepfe nach Gideons Karte - U64_UDP_BASE und U64_ETHSTREAM_ENA
 # im U64-IO. Im MultiCore-Host kommt dort nichts an (ultimate_sys.vhd behaelt stream_ena fuer sich); die UDP-Sender gehoeren
 # dem Kern. Der MERIDIAN fuehrt sie wie der c64u-Kern auf Registerseite 9 (kern/trx/mer_regs.v): Koepfe ab 0x9000, je 64

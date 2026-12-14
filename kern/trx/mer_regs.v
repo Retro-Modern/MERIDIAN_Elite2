@@ -33,6 +33,9 @@
 //   170-177 SAMMLER R (Platzhalter)    180-187 MISC RW (ioctl_index [47:40], Modul [50:48], NTSC [51], US-Belegung [63]; [39:0] ungenutzt)
 //     PLATZHALTER: die Uhr gibt es nicht - meridian_e2.v legt MISC an rtc mit rtc[64] = 0, pforte uebernimmt also nie eine Zeit.
 //   188 MAUS_BTN W (b0 links, b1 rechts, b2 Mitte)   189 MAUS_DX W   18A MAUS_DY W (je -127..127, USB-Richtung: +dY nach unten)
+//   18B MAUS_RAD W (+1 eine Raste nach vorn, -1 zurueck): schickt ein Paket ohne Bewegung, seit Lauf 34. Die Raste faehrt in
+//     den beiden Ueberlaufbits des PS/2-Pakets mit (b6 = Raste, b7 = Vorzeichen von ps2_mouse_ext), die pforte nicht ansieht;
+//     meridian_e2.v macht daraus ps2_mouse_ext. Das kostet keinen eigenen Weg nach clk24.
 //     so, wie TRX64Us mousesink (MOUSE_COUNTERS) schreibt: Tasten nur bei Aenderung, dann DX, dann DY - der Zugriff auf DY
 //     schickt das Paar, einer auf BTN ein Paket ohne Bewegung. Daraus wird das PS/2-Paket von hps_io (ps2_mouse[24:0]:
 //     Umschalter, dY nach oben, dX, Status). Ein Paket geht erst, wenn das vorige drueben ist (Echo, STATUS b5); was dazwischen
@@ -118,6 +121,7 @@ module mer_regs (
     reg  [2:0]  m_btn = 3'd0;
     reg  [7:0]  m_dx = 8'd0, m_dy = 8'd0;
     reg         m_will = 1'b0, m_bew = 1'b0;
+    reg  [1:0]  m_rad = 2'b00;                      // {Vorzeichen, Raste} fuer pforte: die zieht ps2_mouse_ext ab, nach vorn ist also -1
     wire [7:0]  m_dx_p = m_bew ? m_dx : 8'd0;
     wire [7:0]  m_dy_p = m_bew ? 8'd0 - m_dy : 8'd0;    // PS/2 zaehlt Y nach oben, USB nach unten
     reg  [7:0]  irq_en = 8'd0, cause = 8'd0;
@@ -175,6 +179,7 @@ module mer_regs (
                 12'h188: begin m_btn <= wdata[2:0]; m_will <= 1'b1; end
                 12'h189: m_dx <= wdata;
                 12'h18A: begin m_dy <= wdata; m_bew <= 1'b1; m_will <= 1'b1; end
+                12'h18B: begin m_rad <= {wdata[0] & ~wdata[7], wdata[0]}; m_will <= 1'b1; end
                 12'h1A0: uhr[7:0]   <= wdata;       12'h1A1: uhr[15:8]  <= wdata;
                 12'h1A2: uhr[23:16] <= wdata;       12'h1A3: uhr[31:24] <= wdata;
                 12'h1A4: uhr[39:32] <= wdata;       12'h1A5: uhr[47:40] <= wdata;
@@ -193,10 +198,11 @@ module mer_regs (
         // ginge ein halber Stand hinaus). Die Schreibzugriffe oben gewinnen im selben Takt gegen das Loeschen hier nicht -
         // sie finden in diesem Takt nie statt.
         if (m_will && status[5] == maus_tgl && !(we && p0 && off[11:2] == 10'h062)) begin
-            maus_dat <= {m_dy_p, m_dx_p, 2'b00, m_dy_p[7], m_dx_p[7], 1'b1, m_btn};
+            maus_dat <= {m_dy_p, m_dx_p, m_rad, m_dy_p[7], m_dx_p[7], 1'b1, m_btn};
             maus_tgl <= ~maus_tgl;
             m_will   <= 1'b0;
             m_bew    <= 1'b0;
+            m_rad    <= 2'b00;
         end
         if (re && p0 && off == 12'h166) sd_addr <= sd_addr + 14'd1;
         udp_we    <= we && p9 && off[11:8] == 4'h0;

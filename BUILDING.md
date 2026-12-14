@@ -11,9 +11,9 @@ only what the MERIDIAN adds. The rest comes from two other repositories:
 | [Retro-Modern/MERIDIAN_MiSTer](https://github.com/Retro-Modern/MERIDIAN_MiSTer) | the MERIDIAN RTL (`rtl/`) and ROMs (`rom/*.hex`) |
 | this repository, `kern/` | the Elite II wrapper, RTL patches, the small ORGEL, SCHUB, the core application part |
 
-The release of 2026-11-28 was built from TRX64U-MultiCore commit
-`135d71b` (v0.2.0-65) and MERIDIAN_MiSTer commit `ab30be0`, and runs under
-host 0.2.1. Comments and script messages are in German.
+The releases of 2026-11-28 and 2026-12-14 were built from TRX64U-MultiCore commit
+`135d71b` (v0.2.0-65) and MERIDIAN_MiSTer commit `ab30be0`, and run under
+host 0.2.1 (the first) and 0.3.1 (both). Comments and script messages are in German.
 
 ## What is in `kern/`
 
@@ -26,7 +26,7 @@ host 0.2.1. Comments and script messages are in German.
 | `rtl-patch/*.patch`, `patchen.sh` | the changes to `meridian_core.sv`, `pinsel.sv` and `kran.sv` (chip RAM in DDR2 with wait states, glow line buffers in block RAM, column copy for SCHUB) |
 | `rtl-neu/orgel.sv` | a smaller ORGEL: the same sound, about 40 % fewer LUTs |
 | `schub/` | SCHUB, the RISC-V co-processor (VexRiscv, 32 KiB instruction / 16 KiB data cache) |
-| `mono/build_mono.tcl` | the Vivado build; `nachplatzieren.tcl` tries further placements when timing misses |
+| `mono/build_mono.tcl` | the Vivado build; `nachplatzieren.tcl` tries further placements when timing misses, `inkrement.tcl` reuses the placement of an earlier routed build |
 | `mono/rom_dump.tcl`, `rom_tausch.py`, `rom_tausch.tcl`, `cor_bit.py` | swap only the ROM contents in a routed checkpoint, without a new place and route |
 | `coreapp/` | the MERIDIAN part of the core application (`meridian.cc`: menu, media, settings, DRAHT bridge on TCP 8160), `einbau.sh` puts it into a TRX64U checkout, `bauen.sh` builds it, `test.sh` tests the descriptor |
 
@@ -67,6 +67,11 @@ too full. Expect about 90 % LUTs and 97 % block RAM. If the routed timing
 misses slightly, `mono/nachplatzieren.tcl` (with the same `TRX_BUILD`)
 tries further placements from the routed checkpoint. The result is
 `build_mono_meridian/meridian_mono.bit`.
+
+After a small RTL change `mono/inkrement.tcl` is the better way: it takes
+the new `opt.dcp` (`TRX_BUILD`) and reuses placement and routing of an
+earlier routed checkpoint (`TRX_VORLAGE`). The release of 2026-12-14 was
+made this way. It writes `meridian_ink.bit` when the timing is met.
 
 ## 3. The core application
 
