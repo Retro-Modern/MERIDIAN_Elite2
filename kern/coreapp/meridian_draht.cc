@@ -13,7 +13,13 @@
 //   'A'  Passwort (das Netzwerk-Passwort der Ultimate); Stand 0 gut, 3 falsch
 //   'X'  Auftraege der Reihe nach: 'W' Versatz(4) Anzahl(2) Bytes  |  'R' Versatz(4) Anzahl(2); die Antwort sind die gelesenen
 //        Bytes hintereinander. Versatz im Bereich: 0 = Postfach (MER_W_POST), 0x100000 = Fenster von DRAHT.
-// Stand: 0 gut, 1 angehalten (nichts getan), 2 ungueltig (nichts getan), 3 ohne Passwort.
+// Stand: 0 gut, 1 angehalten (nichts getan), 2 ungueltig (nichts getan), 3 ohne Passwort, 4 ein anderer Client schreibt
+//        schon (nichts getan).
+//
+// Nur EIN Dienst: Der erste Client, der schreibt, bedient den Kern, bis er geht. Schreibt ein zweiter, bekommt er Stand 4
+// und es geschieht nichts. Vorher antworteten zwei Netzdienste (einer auf dem NAS, einer zum Ausprobieren) beide auf jede
+// Anfrage, und DIR 3 mischte die Listen zweier Ordner, SAVE meldete ?ILLEGAL QUANTITY (15.12.2026). Lesen darf jeder
+// (Messungen vom Mac). draht.py --fern meldet sich mit einem leeren Schreibauftrag gleich beim Verbinden an.
 //
 // Angehalten: solange das Menue offen ist, der Host den Kern haelt (auch Pause) oder er noch nicht laeuft, geschieht nichts.
 // Geprueft wird UNTER der Sperre des Kerns, wie die Polls es tun (service.cc): das Menue setzt erst frozen und wartet dann
@@ -58,6 +64,31 @@ struct Platz {
 static CoreCtx *g_c;
 static volatile uint32_t g_lauf;
 static Platz g_platz[DRAHT_PLAETZE];
+static volatile int g_dienst = -1;             // der Platz, der schreiben darf (-1: keiner)
+
+// Steht in den Auftraegen ein Schreibzugriff? Ein verbogener Rahmen zaehlt als ja (auftraege lehnt ihn ohnehin ab).
+static bool schreibt(const uint8_t *p, uint32_t n)
+{
+    uint32_t i = 0;
+    while (i < n) {
+        if (n - i < 7 || p[i] != 'R') {
+            return true;
+        }
+        i += 7;
+    }
+    return false;
+}
+
+static bool dienst_nehmen(int platz)
+{
+    taskENTER_CRITICAL();
+    bool ok = g_dienst < 0 || g_dienst == platz;
+    if (ok) {
+        g_dienst = platz;
+    }
+    taskEXIT_CRITICAL();
+    return ok;
+}
 
 static bool lesen(int fd, void *p, uint32_t n)
 {
@@ -148,7 +179,7 @@ static uint8_t auftraege(const uint8_t *p, uint32_t n, uint8_t *aus, uint32_t *a
     return 0;
 }
 
-static void bedienen(int fd, uint8_t *ein, uint8_t *aus)
+static void bedienen(int platz, int fd, uint8_t *ein, uint8_t *aus)
 {
     const char *pw = networkConfig.cfg->get_string(CFG_NETWORK_PASSWORD);
     bool frei = !*pw;
@@ -184,7 +215,7 @@ static void bedienen(int fd, uint8_t *ein, uint8_t *aus)
             ok = antwort(fd, frei ? 0 : 3, 0, 0);
         } else if (kopf[0] == 'X') {
             uint32_t m = 0;
-            uint8_t st = frei ? auftraege(ein, n, aus, &m) : 3;
+            uint8_t st = !frei ? 3 : schreibt(ein, n) && !dienst_nehmen(platz) ? 4 : auftraege(ein, n, aus, &m);
             ok = antwort(fd, st, aus, st ? 0 : m);
         } else {
             return;
@@ -199,8 +230,14 @@ static void platz_task(void *arg)
 {
     Platz *p = (Platz *)arg;
     printf("[draht] client connected (place %d)\n", (int)(p - g_platz));
-    bedienen(p->fd, p->ein, p->aus);
+    int platz = (int)(p - g_platz);
+    bedienen(platz, p->fd, p->ein, p->aus);
     lwip_close(p->fd);
+    taskENTER_CRITICAL();
+    if (g_dienst == platz) {
+        g_dienst = -1;                              // der naechste, der schreibt, bedient den Kern
+    }
+    taskEXIT_CRITICAL();
     printf("[draht] client gone (place %d)\n", (int)(p - g_platz));
     p->belegt = false;
     vTaskDelete(NULL);

@@ -134,8 +134,10 @@ fine, only these functions are missing.
 3. When it shows `DRAHT-Bruecke: verbunden mit <address>:8160` and
    `MERIDIAN laeuft`, it is connected. In BASIC: `DRIVE 3` then `DIR`.
 
-Run **only one service per Elite II**. Two at the same time disturb each
-other, and drive 3 then answers with errors. On Windows the firewall asks
+Run **only one service per Elite II**. Since core 20261215 a second one
+cannot get in the way: it waits and says *another network service is
+already serving this Elite II*, and takes over once the first one has
+stopped (with older cores two services disturb each other). On Windows the firewall asks
 once. Allow private networks, so the browser page on port 816 can be
 reached. The `README.txt` in each package has the details.
 
