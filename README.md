@@ -22,7 +22,7 @@ Questions and bug reports go to
 
 ## What you need
 
-- An **Ultimate 64 Elite II**.
+- An **Ultimate 64 Elite II** or a **C64 Ultimate**.
 - The **TRX64U MultiCore host 0.2.1 or newer** on it, from
   [Jondalar/TRX64U-MultiCore](https://github.com/Jondalar/TRX64U-MultiCore/releases).
   Installing it replaces the boot firmware. Your old firmware stays on the
@@ -30,8 +30,8 @@ Questions and bug reports go to
   TRX64U itself names the C64 Ultimate as its tested board, and you leave
   the warranty of Gideon and Commodore when you install it. We run the
   MERIDIAN core daily on an Elite II, since 13 December 2026 with host
-  0.3.1 (before that with 0.2.1). **We have not tried
-  the C64 Ultimate.**
+  0.3.1 (before that with 0.2.1). A user has since run it successfully
+  on a **C64 Ultimate** as well.
 - A USB stick or SD card, FAT32 or exFAT.
 - An HDMI screen. The core has no analogue picture.
 - For the network functions: the Elite II in your network (cable, or WiFi
