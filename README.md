@@ -102,6 +102,49 @@ A setup that works well on a 60 Hz monitor: Video standard **NTSC**,
 Picture **1280 × 1024 (60 Hz)** (that monitor's native mode), Scale
 **Fill**. The settings are kept in `/cores/meridian/meridian.cfg`.
 
+## SID sockets, LED strip and the other settings
+
+All of these are in the core menu: **F5**, tab **MERIDIAN**, and the actions
+on **F1** Home.
+
+| Setting | Values | What it does |
+|---|---|---|
+| **SID socket 1**, **SID socket 2** | Auto, Off | The two SID sockets of the board. **Auto** detects the chip at every start. An 8580 is switched on by itself, an empty socket stays off. A 6581 stays off until you switch it on (see below). |
+| **LED strip** | Programs, Sound level, Off | The LED strip in the case. **Programs**: a program sets the colours, and the strip stays dark until one does. **Sound level**: a level meter for everything you hear, left and right from the middle outwards. |
+| **Cartridge start** | Auto, Off | Whether an inserted cartridge starts by itself. |
+| **Ultimate DMA service** | Enabled, Disabled | Lets tools on a PC send programs to the machine over the network (TCP port 64). The network service below does not need it. |
+
+**A 6581** needs the higher voltage. Switch it on with **F1** Home →
+`SID socket 1: 6581 at 12 V` (or socket 2). It works only if a 6581 was
+detected in that socket, and it is not stored: do it again after each start
+of the core.
+
+**The real SID in your own programs:** socket 1 is at `$CE00` (52736), socket
+2 at `$CE20` (52768), with the same registers in the same order as at `$D400`
+on the C64.
+
+**The LED strip in your own programs:**
+
+| Address | |
+|---|---|
+| `$CE80` (52864) | number of the LED, 0–31 |
+| `$CE81`–`$CE83` (52865–52867) | red, green, blue; writing blue sets the LED and moves on to the next one |
+| `$CE84` (52868) | number of LEDs, 24 after power-on |
+| `$CE85` (52869) | 1 = on, 0 = dark |
+| `$CE86` (52870) | brightness, 0–31 |
+
+```basic
+10 POKE 52864,0
+20 FOR I=0 TO 23
+30 POKE 52865,255:POKE 52866,I*10:POKE 52867,0
+40 NEXT
+50 POKE 52869,1
+```
+
+**F8** System → `Bug report` writes a text file with versions and settings
+into the folder `report` on the SD card (or the USB stick, if there is no
+card). It is not sent anywhere. Attach it when you report a problem.
+
 ## Network service
 
 On the MiSTer the network functions run on the MiSTer's own Linux. The
