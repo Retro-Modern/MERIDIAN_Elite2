@@ -5,7 +5,15 @@
 #   vivado -mode batch -source ..\cores\meridian\mono\inkrement.tcl
 # Ergebnis im Ordner TRX_BUILD: routed_ink.dcp, ink_*.rpt und, wenn das Timing stimmt, meridian_ink.bit
 set bdir $::env(TRX_BUILD)
-open_checkpoint $bdir/opt.dcp
+if {[file exists $bdir/opt.dcp]} {
+  open_checkpoint $bdir/opt.dcp
+} else {
+  # nach build_mono.tcl mit TRX_STOP=synth: dieselben Schritte wie dort, ohne den Vollbau (Lauf 36)
+  open_checkpoint $bdir/synth.dcp
+  opt_design
+  opt_design -control_set_merge
+  write_checkpoint -force $bdir/opt.dcp
+}
 read_checkpoint -incremental -directive TimingClosure $::env(TRX_VORLAGE)
 report_incremental_reuse -file $bdir/ink_reuse_vor.rpt
 place_design

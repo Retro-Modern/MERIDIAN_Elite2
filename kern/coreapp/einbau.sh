@@ -204,6 +204,24 @@ assert neu in s, "dmasvc.cc: Startbedingung nicht gefunden"
 open(f, 'w').write(s)
 EOF2
 
+# Fassung und Datum der Anwendung (F8, Zeile Build): rules.mk nimmt beides aus dem Commit von TRX64U, darum sahen alle Fassungen
+# des MERIDIAN gleich aus. bauen.sh gibt sie jetzt mit (MER_FASSUNG, MER_DATUM); ohne die beiden bleibt alles wie bei Alex.
+python3 - "$ROOT/host-app/target/common/rules.mk" <<'EOF2'
+import sys
+f = sys.argv[1]
+s = open(f).read()
+for alt, neu in (
+    ("""`git log -n 1 --format=%cd --date=format:'%F %R'`""",
+     """$(if $(MER_DATUM),$(MER_DATUM),`git log -n 1 --format=%cd --date=format:'%F %R'`)"""),
+    ("""`"$$(git rev-parse --show-toplevel)/ci/version.sh" $(VERSION_COMPONENT)`""",
+     """$(if $(MER_FASSUNG),$(MER_FASSUNG),`"$$(git rev-parse --show-toplevel)/ci/version.sh" $(VERSION_COMPONENT)`)"""),
+):
+    if neu not in s:
+        assert s.count(alt) == 1, "rules.mk: Stelle nicht genau einmal gefunden: " + alt
+        s = s.replace(alt, neu)
+open(f, "w").write(s)
+EOF2
+
 echo "einbau: MERIDIAN in $ROOT eingebaut"
 # test_keywalk geht die Menues aller Kerne der Tabelle ab: mit einem Kern mehr kommen dort Zeilen dazu (20.11.2026:
 # 15 in ids.txt, 51 in keywalk.txt, nur MERIDIAN, nichts weg). Die schreibt der Test selbst neu:

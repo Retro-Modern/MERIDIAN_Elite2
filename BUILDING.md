@@ -13,7 +13,8 @@ only what the MERIDIAN adds. The rest comes from two other repositories:
 
 The releases of 2026-11-28 and 2026-12-14 were built from TRX64U-MultiCore commit
 `135d71b` (v0.2.0-65) and MERIDIAN_MiSTer commit `ab30be0`, and run under
-host 0.2.1 (the first) and 0.3.1 (both). Comments and script messages are in German.
+host 0.2.1 (the first) and 0.3.1 (both). The core 2026.12.24 uses the
+same commits and was tested with host 0.3.6. Comments and script messages are in German.
 
 ## What is in `kern/`
 
@@ -22,11 +23,12 @@ host 0.2.1 (the first) and 0.3.1 (both). Comments and script messages are in Ger
 | `trx/meridian_e2.v` | the wrapper: clocks (24/48 MHz), registers, keyboard, picture into the host's frame buffers, sound, chip RAM in DDR2 |
 | `trx/mer_*.v` | its parts: chip RAM (`mer_chipram`), DDR2 window for expansion RAM, BOTE and DRAHT (`mer_zusatz`, `mer_ddrwahl`), loading (`mer_ioctl`), keyboard (`mer_tasten`), SID sockets, LEDs |
 | `trx/top.v`, `trx/ddr2_port.v`, `trx/bling_io.v` | modified copies of TRX64U host files (the reason is in the head of each file) |
+| `trx/slip_encoder.vhd` | Gideon's encoder for the WiFi module with one line fixed; `build_mono.tcl` takes it instead of the one in the checkout |
 | `layer2_meridian.v` | the port list of the core contract |
 | `rtl-patch/*.patch`, `patchen.sh` | the changes to `meridian_core.sv`, `pinsel.sv` and `kran.sv` (chip RAM in DDR2 with wait states, glow line buffers in block RAM, column copy for SCHUB) |
 | `rtl-neu/orgel.sv` | a smaller ORGEL: the same sound, about 40 % fewer LUTs |
 | `schub/` | SCHUB, the RISC-V co-processor (VexRiscv, 32 KiB instruction / 16 KiB data cache) |
-| `mono/build_mono.tcl` | the Vivado build; `nachplatzieren.tcl` tries further placements when timing misses, `inkrement.tcl` reuses the placement of an earlier routed build |
+| `mono/build_mono.tcl` | the Vivado build; `nachplatzieren.tcl` tries further placements when timing misses, `feinschliff.tcl` reroutes the last failing nets, `inkrement.tcl` reuses the placement of an earlier routed build |
 | `mono/rom_dump.tcl`, `rom_tausch.py`, `rom_tausch.tcl`, `cor_bit.py` | swap only the ROM contents in a routed checkpoint, without a new place and route |
 | `coreapp/` | the MERIDIAN part of the core application (`meridian.cc`: menu, media, settings, DRAHT bridge on TCP 8160), `einbau.sh` puts it into a TRX64U checkout, `bauen.sh` builds it, `test.sh` tests the descriptor |
 
@@ -65,7 +67,9 @@ All four variables are needed. Without them the build keeps the JTAG debug
 master and the C64 picture path, and placement fails because the design is
 too full. Expect about 90 % LUTs and 97 % block RAM. If the routed timing
 misses slightly, `mono/nachplatzieren.tcl` (with the same `TRX_BUILD`)
-tries further placements from the routed checkpoint. The result is
+tries further placements from the routed checkpoint, and
+`mono/feinschliff.tcl` reroutes only the last few failing nets (the core
+2026.12.24 needed both). The result is
 `build_mono_meridian/meridian_mono.bit`.
 
 After a small RTL change `mono/inkrement.tcl` is the better way: it takes
@@ -92,11 +96,20 @@ block.
 
 ```
 cd TRX64U-MultiCore
-tools/pack_large_cor.sh --id meridian --name "MERIDIAN 816" --short MER --version 0.0.1 \
+tools/pack_large_cor.sh --id meridian --name "MERIDIAN 816" --short MER \
+    --version "$(python3 tools/semver.py get ../MERIDIAN_Elite2/kern/VERSION)" \
     --bit host/build_mono_meridian/meridian_mono.bit \
     --app-bin host-app/target/u64ii/riscv/coreapp/result/coreapp.bin --out out
 python3 tools/cor_pack.py check out/meridian.cor
 ```
+
+The version is the date of the release (`2026.12.19` for release 20261219)
+and is set in one place, `kern/VERSION`. `bauen.sh` puts it into the core
+application (core menu, F8 System, *Build*), the packer into the `.cor` (boot
+menu of the host). `cor_pack.py replace-app` and `cor_bit.py` keep the old
+version of the `.cor`; `kern/mono/cor_fassung.py IN.cor OUT.cor` then
+writes the new one and stops if the application inside carries another.
+Set `TRXTOOLS` to the `tools` folder of the TRX64U-MultiCore checkout.
 
 ## Only new ROMs
 

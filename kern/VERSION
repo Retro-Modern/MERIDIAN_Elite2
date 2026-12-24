@@ -1,0 +1,3 @@
+# Fassung des MERIDIAN-Kerns fuer den Elite II: das Datum des Release als JJJJ.M.T, ohne fuehrende Nullen (SemVer verbietet sie).
+# Release 20261219 waere 2026.12.19. Vor jedem Release HIER setzen, dann bauen.sh und mono/cor_fassung.py - sonst nirgends.
+version = "2026.12.24"

@@ -22,6 +22,14 @@ set ::env(TRX_MONO) 1
 
 # the host's VHDL list (Gideon's blocks, the RISC-V with its caches)
 source $hd/gideon_vhdl.tcl
+# slip_encoder.vhd (UART zum WLAN-Modul) mit unserer Behebung vom 23.12.2026: Kommen die Daten zu spaet aus dem DDR2, ging das letzte Byte
+# mehrfach hinaus und die WLAN-Verbindung riss ab. Gemeldet als Patch 0008 (Jondalar/TRX64U-MultiCore#500); steht er im Checkout, ist die
+# Datei dieselbe.
+set neu [list]; set n 0
+foreach f $gvhdl { if {[file tail $f] eq "slip_encoder.vhd"} { lappend neu $mer/trx/slip_encoder.vhd; incr n } else { lappend neu $f } }
+if {$n != 1} { error "slip_encoder.vhd: $n mal in gideon_vhdl.tcl statt einmal" }
+set gvhdl $neu
+puts "=== slip_encoder.vhd aus $mer/trx"
 # Defines: the host's switches from TRX_FEATURES (as the reference core derives them) and the variant's
 set trx_on {jtag}
 if {[info exists ::env(TRX_FEATURES)] && $::env(TRX_FEATURES) ne ""} { set trx_on [split $::env(TRX_FEATURES) ", "] }

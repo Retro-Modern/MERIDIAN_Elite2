@@ -199,7 +199,8 @@ German.
   the large-core frame — by **Jondalar**
   ([TRX64U-MultiCore](https://github.com/Jondalar/TRX64U-MultiCore)),
   GPL-3.0. The files in `kern/trx/` that bear TRX64U names (`top.v`,
-  `ddr2_port.v`, `bling_io.v`) are modified copies of its host files. It
+  `ddr2_port.v`, `bling_io.v`) are modified copies of its host files, and
+  `slip_encoder.vhd` is a modified copy of Gideon's. It
   also builds on **Gideon Zweijtzer**'s Ultimate firmware blocks, see the
   licensing notes of TRX64U.
 - **MERIDIAN 816** RTL, ROMs and the network service: © 2026

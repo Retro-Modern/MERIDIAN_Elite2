@@ -36,8 +36,17 @@ gmake -C "$ROOT/host-app/target/libs/riscv/lvgl" "${M[@]}"
     { echo "bauen: liblwip.a ist leer" >&2; exit 1; }
 
 A="$ROOT/host-app/target/u64ii/riscv/coreapp"
-gmake -C "$A" gitinfo
-gmake -C "$A" -j8 "${M[@]}" MARCH=rv32im_zicsr_zifencei
+# Fassung aus kern/VERSION, dahinter der Stand von TRX64U; Datum des letzten Commits hier (nicht das von TRX64U). Eine
+# Anwendung fuer fremde Kerne (MER_OHNE_STROEME=1, siehe einbau.sh) behaelt Alex' Angaben.
+F=(MER_FASSUNG= MER_DATUM=)
+if [ "${MER_OHNE_STROEME:-0}" != 1 ]; then
+    FASSUNG="$(python3 "$ROOT/tools/semver.py" get "$HIER/../VERSION")"
+    DATUM="$(git -C "$HIER" log -n 1 --format=%cd --date=format:'%F %R' -- .. 2>/dev/null || true)"
+    F=("MER_FASSUNG=$FASSUNG+trx.$(git -C "$ROOT" rev-parse --short=8 HEAD)" "MER_DATUM=${DATUM:-$(date '+%F %R')}")
+fi
+gmake -C "$A" gitinfo "${F[@]}"
+gmake -C "$A" -j8 "${M[@]}" MARCH=rv32im_zicsr_zifencei "${F[@]}"
+python3 "$ROOT/tools/stamp_version.py" read "$A/result/coreapp.bin" | sort -u | sed 's/^/bauen: Fassung /'
 
 # Pruefen, was hier pruefbar ist: der Deskriptor ist drin, der Lesebefehl auch, das Abbild passt
 E="$A/result/coreapp.elf"

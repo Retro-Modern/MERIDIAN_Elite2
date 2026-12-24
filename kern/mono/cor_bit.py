@@ -10,7 +10,7 @@ import os
 import struct
 import sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../fremd/TRX64U-MultiCore/tools"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../fremd", os.environ.get("TRXBAUM", "TRX64U-MultiCore"), "tools"))
 import cor_pack as cp
 
 alt, bit, aus = sys.argv[1:4]
