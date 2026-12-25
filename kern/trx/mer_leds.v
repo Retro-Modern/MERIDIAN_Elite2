@@ -8,21 +8,23 @@
 // Lauf 25) - das 5-Bit-Feld dimmt still. Ein Programm merkt davon nichts.
 //
 // Seite $00:CE80 des Rechners (die obere Haelfte der SID-Seite, mer_sid.v belegt nur $CE00-$CE42; clk24):
-//   $CE80  RW  NUMMER   die LED, deren Farbe als naechstes kommt (0..31)
+//   $CE80  RW  NUMMER   die LED, deren Farbe als naechstes kommt (0..127; bis 2026.12.24: 0..31)
 //   $CE81  W   ROT      wird gemerkt
 //   $CE82  W   GRUEN    wird gemerkt
 //   $CE83  W   BLAU     schreibt ROT/GRUEN/BLAU in die LED NUMMER, danach NUMMER + 1 (so geht eine ganze Leiste in einem
 //                       Zug: NUMMER einmal setzen, dann je LED drei Bytes)
-//   $CE84  RW  LAENGE   Zahl der LEDs (1..32, 0 = 32); nach dem Einschalten 24 (wie am Pruefgeraet)
+//   $CE84  RW  LAENGE   Zahl der LEDs (1..128, 0 = 128); nach dem Einschalten 24 (wie am Pruefgeraet). Die C64U-Tastatur
+//                       hat 70, dahinter sitzt das Laempchen des Hosts
 //   $CE85  RW  SCHALTER b0 an (sonst dunkel)
 //   $CE86  RW  HELL     Helligkeit der ganzen Leiste 0..31, nach dem Einschalten 31
 //   $CE87  R   KENNUNG  $4C ("L"): die Seite ist da. Ein MERIDIAN ohne sie liest hier $FF.
 //   $CE88  R   PEGEL L  Spitzenpegel des Tonmixes links im zuletzt abgeschlossenen Fenster von ~21 ms (0..255, linear:
 //   $CE89  R   PEGEL R  die oberen 8 Bit des Betrags)
+//   $CE8A  R   ANZAHL   so viele LEDs nimmt die Seite an: 128. Bis 2026.12.24 stand hier $FF, das heisst 32.
 // Alles andere liest $FF. Die Seite gehoert nur der CPU (wie $CE00); KRAN und PINSEL sehen sie nicht.
-// 32 LEDs statt 128 wie in bling_io: der Speicher ist verteiltes RAM mit einem Schreibport in clk24 und einem Leseport in
-// cpu_clk, und der Chip ist voll (die erste Fassung von Lauf 26 mit 128 LEDs und 23-Bit-Pegel scheiterte im Placer, 91,7 %
-// LUTs). Die Leiste der Elite II hat 24.
+// 128 LEDs wie in bling_io (seit 25.12.2026, fuer die Tastatur des C64 Ultimate: 70). Der Speicher ist verteiltes RAM mit
+// einem Schreibport in clk24 und einem Leseport in cpu_clk. Lauf 26 kam mit 128 LEDs und 23-Bit-Pegel nicht durch den Placer
+// (91,7 % LUTs) und hatte darum nur 32; Lauf 36 liegt bei 88,3 %.
 // Reset des Rechners: NUMMER, LAENGE, SCHALTER, HELL gehen auf ihre Vorgaben, die Leiste also dunkel; die Farben im Speicher
 // bleiben stehen (verteiltes RAM hat keinen Reset). GEAENDERT meldet sich einmal am ENDE des Resets, nicht waehrend er
 // anliegt - so lange zeigt die Leiste das alte Bild weiter.
@@ -54,35 +56,35 @@ module mer_leds (
     input  wire signed [23:0] snd_r,
     // Anwendung (cpu_clk)
     input  wire        cpu_clk,
-    input  wire [4:0]  rd_led,
+    input  wire [6:0]  rd_led,
     input  wire        quitt_tgl,           // jede Aenderung: GEAENDERT loeschen
     output wire [23:0] farbe,
     output reg  [31:0] stand = 32'd0,       // {6'd0, ECHO, GEAENDERT, HELL, SCHALTER, LAENGE}
     output reg  [31:0] pegel = 32'd0        // {R, L}
 );
     // ---- Seite der CPU
-    reg  [4:0] nummer = 5'd0;
+    reg  [6:0] nummer = 7'd0;
     reg  [7:0] rot = 8'd0, gruen = 8'd0;
-    reg  [5:0] laenge = 6'd24;
+    reg  [7:0] laenge = 8'd24;                // 1..128
     reg        an = 1'b0;
     reg  [4:0] hell = 5'd31;
     reg        geaendert = 1'b1;            // nach dem Einschalten einmal kopieren
     reg        rst_d = 1'b1;
     (* ASYNC_REG = "TRUE" *) reg [2:0] q_s = 3'b000;
-    reg  [23:0] mem [0:31];
+    (* ram_style = "distributed" *) reg [23:0] mem [0:127];
     integer z;
-    initial for (z = 0; z < 32; z = z + 1) mem[z] = 24'h000000;
+    initial for (z = 0; z < 128; z = z + 1) mem[z] = 24'h000000;
     wire schreibt = cpu_we && cpu_adr >= 7'h03 && cpu_adr <= 7'h06;
     always @(posedge clk24) begin
         q_s <= {q_s[1:0], quitt_tgl};
         rst_d <= rst;
         if (cpu_we) begin
             case (cpu_adr)
-                7'h00: nummer <= cpu_din[4:0];
+                7'h00: nummer <= cpu_din[6:0];
                 7'h01: rot <= cpu_din;
                 7'h02: gruen <= cpu_din;
-                7'h03: begin mem[nummer] <= {cpu_din, gruen, rot}; nummer <= nummer + 5'd1; end
-                7'h04: laenge <= (cpu_din == 8'd0 || cpu_din > 8'd32) ? 6'd32 : cpu_din[5:0];
+                7'h03: begin mem[nummer] <= {cpu_din, gruen, rot}; nummer <= nummer + 7'd1; end
+                7'h04: laenge <= (cpu_din == 8'd0 || cpu_din > 8'd128) ? 8'd128 : cpu_din;
                 7'h05: an <= cpu_din[0];
                 7'h06: hell <= cpu_din[4:0];
                 default: ;
@@ -91,7 +93,7 @@ module mer_leds (
         // Quittung loeschen, ein Schreiben im selben Takt gewinnt; das Ende eines Resets meldet sich einmal
         if (schreibt || (rst_d && !rst)) geaendert <= 1'b1;
         else if (q_s[2] != q_s[1]) geaendert <= 1'b0;
-        if (rst) begin nummer <= 5'd0; laenge <= 6'd24; an <= 1'b0; hell <= 5'd31; end
+        if (rst) begin nummer <= 7'd0; laenge <= 8'd24; an <= 1'b0; hell <= 5'd31; end
     end
     assign farbe = mem[rd_led];
 
@@ -116,7 +118,7 @@ module mer_leds (
     (* ASYNC_REG = "TRUE" *) reg [31:0] st_1 = 32'd0, pg_1 = 32'd0;
     always @(posedge cpu_clk) begin
         // ECHO ist der Stand der Quittung, den clk24 schon verarbeitet hat (q_s[2]); GEAENDERT ist dann schon aktuell
-        st_1 <= {6'd0, q_s[2], geaendert, 3'd0, hell, 7'd0, an, 2'b00, laenge};
+        st_1 <= {6'd0, q_s[2], geaendert, 3'd0, hell, 7'd0, an, laenge};
         stand <= st_1;
         pg_1 <= {fenster_r, fenster_l};
         pegel <= pg_1;
@@ -124,13 +126,14 @@ module mer_leds (
 
     always @(*) begin
         case (cpu_adr)
-            7'h00:   cpu_q = {3'd0, nummer};
-            7'h04:   cpu_q = {2'd0, laenge};
+            7'h00:   cpu_q = {1'd0, nummer};
+            7'h04:   cpu_q = laenge;
             7'h05:   cpu_q = {7'd0, an};
             7'h06:   cpu_q = {3'd0, hell};
             7'h07:   cpu_q = 8'h4C;
             7'h08:   cpu_q = pl24_2;
             7'h09:   cpu_q = pr24_2;
+            7'h0A:   cpu_q = 8'd128;
             default: cpu_q = 8'hFF;
         endcase
     end

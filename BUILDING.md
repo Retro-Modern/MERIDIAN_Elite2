@@ -13,8 +13,8 @@ only what the MERIDIAN adds. The rest comes from two other repositories:
 
 The releases of 2026-11-28 and 2026-12-14 were built from TRX64U-MultiCore commit
 `135d71b` (v0.2.0-65) and MERIDIAN_MiSTer commit `ab30be0`, and run under
-host 0.2.1 (the first) and 0.3.1 (both). The core 2026.12.24 uses the
-same commits and was tested with host 0.3.6. Comments and script messages are in German.
+host 0.2.1 (the first) and 0.3.1 (both). The cores 2026.12.24 and 2026.12.25
+use the same commits and were tested with host 0.3.6. Comments and script messages are in German.
 
 ## What is in `kern/`
 
@@ -24,6 +24,7 @@ same commits and was tested with host 0.3.6. Comments and script messages are in
 | `trx/mer_*.v` | its parts: chip RAM (`mer_chipram`), DDR2 window for expansion RAM, BOTE and DRAHT (`mer_zusatz`, `mer_ddrwahl`), loading (`mer_ioctl`), keyboard (`mer_tasten`), SID sockets, LEDs |
 | `trx/top.v`, `trx/ddr2_port.v`, `trx/bling_io.v` | modified copies of TRX64U host files (the reason is in the head of each file) |
 | `trx/slip_encoder.vhd` | Gideon's encoder for the WiFi module with one line fixed; `build_mono.tcl` takes it instead of the one in the checkout |
+| `trx/hdmi_timing.v`, `trx/hdmi_out.v` | copies of the TRX64U host files with two constant sums of the HDMI mode taken from registers, which closes the timing at 150 MHz; the picture is the same clock for clock |
 | `layer2_meridian.v` | the port list of the core contract |
 | `rtl-patch/*.patch`, `patchen.sh` | the changes to `meridian_core.sv`, `pinsel.sv` and `kran.sv` (chip RAM in DDR2 with wait states, glow line buffers in block RAM, column copy for SCHUB) |
 | `rtl-neu/orgel.sv` | a smaller ORGEL: the same sound, about 40 % fewer LUTs |
@@ -68,8 +69,8 @@ master and the C64 picture path, and placement fails because the design is
 too full. Expect about 90 % LUTs and 97 % block RAM. If the routed timing
 misses slightly, `mono/nachplatzieren.tcl` (with the same `TRX_BUILD`)
 tries further placements from the routed checkpoint, and
-`mono/feinschliff.tcl` reroutes only the last few failing nets (the core
-2026.12.24 needed both). The result is
+`mono/feinschliff.tcl` reroutes only the last few failing nets (the cores
+2026.12.24 and 2026.12.25 needed both). The result is
 `build_mono_meridian/meridian_mono.bit`.
 
 After a small RTL change `mono/inkrement.tcl` is the better way: it takes

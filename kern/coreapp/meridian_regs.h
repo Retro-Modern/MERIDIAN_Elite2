@@ -87,8 +87,8 @@
 #define MER_POST_STUECK 0x000F0000u
 
 // Seite A (mer_regs.v, mer_leds.v, Lauf 26): was der Rechner auf seine LED-Seite $CE80 geschrieben hat, und der Pegel
-#define MER_LS_FARBE    0xA000         // LED i (0..31) auf 4*i: R, G, B
-#define MER_LS_LAENGE   0xA200         // 1..32
+#define MER_LS_FARBE    0xA000         // LED i (0..127) auf 4*i: R, G, B
+#define MER_LS_LAENGE   0xA200         // 1..128
 #define MER_LS_SCHALTER 0xA201
 #define MER_LS_HELL     0xA202
 #define MER_LS_STATUS   0xA203         // R: b0 GEAENDERT, b1 ECHO; W: Quittung (mer_leds.v, Kopf)

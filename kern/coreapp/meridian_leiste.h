@@ -18,6 +18,15 @@ static inline int leiste_normal(uint8_t rgb[3], int hell)
     return h;
 }
 
+// Die Tastatur des C64 Ultimate (WS2812) hat kein Helligkeitsfeld: dort traegt die Farbe selbst die Helligkeit (seit
+// 25.12.2026, vorher leuchtete jede Farbe voll). Rueckgabe fuer das Feld der Gehaeuseleiste, die dieselben Farben
+// bekommt: voll, sonst waere sie doppelt gedimmt.
+static inline int leiste_tastatur(uint8_t rgb[3], int hell)
+{
+    for (int k = 0; k < 3; k++) rgb[k] = (uint8_t)((rgb[k] * hell * 2 + 31) / 62);
+    return rgb[0] || rgb[1] || rgb[2] ? 31 : 0;
+}
+
 // Pegel (16 Bit, Bits 22..7 des Betrags) in Viertel-LEDs, hoechstens halb * 4: -42 dB .. 0 dB (0xFFFF) ueber die
 // ganze Seite, wie lang die Leiste auch ist (Gegenpruefung 21.11.2026: fest 3,5 dB je LED fuellte eine lange nie). log2 ganzzahlig: Stelle des hoechsten Bits und die vier Bits darunter.
 static inline int pegel_viertel(uint16_t v, int halb)

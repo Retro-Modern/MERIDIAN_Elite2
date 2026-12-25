@@ -46,8 +46,8 @@
 //                        Gideons 0x10190000, das im TRX64U-Host ins Leere geht (einbau.sh biegt netops.cc um)
 //   100 STREAM_ENA  RW   b0 Bild (beim MERIDIAN nicht belegt), b1 Ton
 // Seite A (0xA000-0xA207): die LED-Seite des Rechners ($CE80, mer_leds.v, Lauf 26):
-//   000-07F  R  Farben, LED i (0..31) auf 4*i: +0 Rot, +1 Gruen, +2 Blau, +3 0
-//   200 R LAENGE (1..32)  201 R SCHALTER (b0 an)  202 R HELL
+//   000-1FF  R  Farben, LED i (0..127) auf 4*i: +0 Rot, +1 Gruen, +2 Blau, +3 0
+//   200 R LAENGE (1..128)  201 R SCHALTER (b0 an)  202 R HELL
 //   203 R  b0 GEAENDERT (seit der letzten Quittung geschrieben), b1 ECHO der Quittung
 //       W  Quittung: loescht GEAENDERT; erst kopieren, wenn ECHO umgeschlagen ist (mer_leds.v, Kopf)
 //   204-205 PEGEL L, 206-207 PEGEL R (16 Bit, Bits 22..7 des Betrags, Spitze je ~21 ms)
@@ -83,7 +83,7 @@ module mer_regs (
     input  wire [255:0] cr_n,                       // acht Zaehler
     input  wire [63:0]  sammler,
     input  wire [31:0]  sid_st,                     // Stand von mer_sid.v, schon in clk (dort die Bits)
-    input  wire [23:0]  led_farbe,                  // mer_leds.v: {B, G, R} der LED addr[6:2] (ohne Takt gelesen)
+    input  wire [23:0]  led_farbe,                  // mer_leds.v: {B, G, R} der LED addr[8:2] (ohne Takt gelesen)
     input  wire [31:0]  led_stand,                  // {Echo, Geaendert, Hell, Schalter, Laenge}, schon in clk
     input  wire [31:0]  led_pegel,                  // {R, L} je 16 Bit, schon in clk
 
@@ -215,7 +215,7 @@ module mer_regs (
         q <= 8'h00;
         if (p9 && off == 12'h100) q <= stream_ena;
         if (p9 && off == 12'h101) q <= {7'd0, stream_mute};
-        if (pA && off[11:7] == 5'b00000) q <= off[1:0] == 2'd0 ? led_farbe[7:0] : off[1:0] == 2'd1 ? led_farbe[15:8] :
+        if (pA && off[11:9] == 3'b000) q <= off[1:0] == 2'd0 ? led_farbe[7:0] : off[1:0] == 2'd1 ? led_farbe[15:8] :
                                             off[1:0] == 2'd2 ? led_farbe[23:16] : 8'h00;
         if (pA && off[11:3] == 9'h040) q <= off[2] ? led_pegel[{off[1:0], 3'b000} +: 8] : led_stand[{off[1:0], 3'b000} +: 8];
         if (p0) begin

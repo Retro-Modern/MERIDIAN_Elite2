@@ -127,11 +127,12 @@ on the C64.
 
 | Address | |
 |---|---|
-| `$CE80` (52864) | number of the LED, 0–31 |
+| `$CE80` (52864) | number of the LED, 0–127 (cores up to 2026.12.24: 0–31) |
 | `$CE81`–`$CE83` (52865–52867) | red, green, blue; writing blue sets the LED and moves on to the next one |
-| `$CE84` (52868) | number of LEDs, 24 after power-on |
+| `$CE84` (52868) | number of LEDs, 1–128 (cores up to 2026.12.24: 1–32), 24 after power-on. The keyboard of the C64 Ultimate has 70 |
 | `$CE85` (52869) | 1 = on, 0 = dark |
 | `$CE86` (52870) | brightness, 0–31 |
+| `$CE8A` (52874) | read: how many LEDs the core accepts, 128. Cores up to 2026.12.24 read 255 here and accept 32 |
 
 ```basic
 10 POKE 52864,0

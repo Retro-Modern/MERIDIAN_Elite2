@@ -61,7 +61,8 @@ trx_ip gt_hdmi xilinx.com:ip:gtwizard [list \
 ]
 
 # host (the file list of host/build.tcl as in cores/amiga1200/mono/build_mono.tcl)
-# Drei Host-Dateien kommen aus kern/trx (MERIDIAN-Fassungen, Begruendung im Kopf der Dateien):
+# Fuenf Host-Dateien kommen aus kern/trx (MERIDIAN-Fassungen, Begruendung im Kopf der Dateien):
+#   hdmi_timing.v, hdmi_out.v  zwei feste Summen des Bildmodus aus Registern, sonst reicht das Timing bei 150 MHz nicht (Lauf 38)
 #   ddr2_port.v  mig_arb laesst den Ausleser des Pixel-Layers gegen c_ (Chip-RAM, ZUSATZ) dran - sonst schwarze Zeilen
 #   bling_io.v   die LED-Leisten mit Farbspeicher (Alex hat die Effekte aus dem Bitstrom genommen, ADR 0007); seit Lauf 25 auch
 #                die Gehaeuseleiste der Elite II (APA102)
@@ -70,7 +71,7 @@ read_verilog -sv $hd/hdmi_gtp.v
 # T164 G4: the encoder is mono/host/hdmi_enc (six forked files); the three unforked ones come from the vendor tree
 read_verilog -sv [list {*}[glob $hd/hdmi_enc/*.sv] $hd/hdmi_enc/hdmi.v $core/hdmi/audio_sample_packet.sv $core/hdmi/audio_info_frame.sv \
   $core/hdmi/source_product_description_info_frame.sv]
-read_verilog [list $mer/trx/top.v $hd/vic_scaler.v $hd/pal_ram.v $hd/hdmi_out.v $hd/hdmi_timing.v $hd/mode_req.v $hd/cdce_mode.v $hd/tmds_rep.v $hd/mode_ctl.v $hd/c64u_keyboard.v $hd/bling_keyboard.v $hd/jtag_dbg.v $mer/trx/ddr2_port.v $hd/ddr2_ctrl.v $hd/ddr2_lean.v $hd/cal_seq.v $hd/i2s_out.v $hd/trx_gain.v $hd/trx_tone.v $hd/portlock_clk.v $hd/esp_ctl.v $hd/ui_buttons.v \
+read_verilog [list $mer/trx/top.v $hd/vic_scaler.v $hd/pal_ram.v $mer/trx/hdmi_out.v $mer/trx/hdmi_timing.v $hd/mode_req.v $hd/cdce_mode.v $hd/tmds_rep.v $hd/mode_ctl.v $hd/c64u_keyboard.v $hd/bling_keyboard.v $hd/jtag_dbg.v $mer/trx/ddr2_port.v $hd/ddr2_ctrl.v $hd/ddr2_lean.v $hd/cal_seq.v $hd/i2s_out.v $hd/trx_gain.v $hd/trx_tone.v $hd/portlock_clk.v $hd/esp_ctl.v $hd/ui_buttons.v \
   $hd/con_ring.v $hd/pktport_host.v $hd/app_i2c.v $hd/overlay.v $hd/usb_phy.v $common/iec_bus.v \
   $hd/cart_fill.v $common/trx_io.v $common/trx_sys.v $common/dma_win.v $hd/pix_layer.v $hd/c64_text.v $common/trx_engine.v \
   $common/drv_dbg.v $hd/app_input.v $hd/rv_dbg.v $mer/trx/bling_io.v $hd/case_leds.v $hd/reu_ddr_map.v $hd/dfx_decouple.v]

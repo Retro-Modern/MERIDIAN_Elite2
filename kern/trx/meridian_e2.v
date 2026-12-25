@@ -453,7 +453,7 @@ module meridian_e2 (
     mer_leds leds (
         .clk24(clk24), .rst(~mm_lock | m_reset_r), .cpu_we(sid_we && sid_adr[7]), .cpu_adr(sid_adr[6:0]), .cpu_din(sid_din), .cpu_q(led_q),
         .mclk(mclk), .snd_en(audio_sample_en), .snd_l(mix_l), .snd_r(mix_r),
-        .cpu_clk(cpu_clk), .rd_led(cw_addr[6:2]), .quitt_tgl(led_quitt), .farbe(led_farbe), .stand(led_stand), .pegel(led_pegel)
+        .cpu_clk(cpu_clk), .rd_led(cw_addr[8:2]), .quitt_tgl(led_quitt), .farbe(led_farbe), .stand(led_stand), .pegel(led_pegel)
     );
 
     // ================================================================ Zustand

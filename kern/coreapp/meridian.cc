@@ -1093,8 +1093,12 @@ static const char *st_bild(CoreCtx *c)
 // Gegen das Summen (LIESMICH, Lauf 25: es summt, wenn die LEDs Farbkanaele per PWM dimmen; das 5-Bit-Feld dimmt still):
 // jede Farbe wird so umgerechnet, dass ihr hellster Kanal auf 255 steht, und die Helligkeit geht in das Feld der LED
 // (0x603 + 4*i). Kanal' = Kanal * 255 / Maximum, h = gerundet(Maximum * Hell / 255), mindestens 1 (meridian_leiste.h). Nur die
-// Nebenkanaele einer Mischfarbe dimmen noch per PWM. Die WS2812-Kette einer C64U-Tastatur hat kein solches Feld und saehe
-// die Farben voll hell - der MERIDIAN-Bitstrom ist aber nur fuer die Elite II gebaut.
+// Nebenkanaele einer Mischfarbe dimmen noch per PWM. Die WS2812-Kette einer C64U-Tastatur hat kein solches Feld: auf dem
+// C64 Ultimate wird darum die Farbe selbst gedimmt (leiste_tastatur).
+static bool leiste_ist_tastatur(CoreCtx *c)
+{
+    return !strcmp(c->io->product_name(), "C64 Ultimate");   // product.cc, isCommodoreBoard: die Platine mit den Tasten-LEDs
+}
 static void leiste_ausgeben(CoreCtx *c, bool immer = false)
 {
     MerState *st = mer_state(c);
@@ -1109,15 +1113,16 @@ static void leiste_ausgeben(CoreCtx *c, bool immer = false)
     st->aus_zahl++;
 #ifdef __riscv
     int n = st->led_len ? st->led_len : 128;
+    const bool tastatur = leiste_ist_tastatur(c);
     for (int i = 0; i < n; i++) {
         uint8_t f[3] = { st->led[i][0], st->led[i][1], st->led[i][2] };
-        int h = leiste_normal(f, st->led_hell);
+        int h = tastatur ? leiste_tastatur(f, st->led_hell) : leiste_normal(f, st->led_hell);
         MER_LED[4 * i + 0] = f[0];
         MER_LED[4 * i + 1] = f[1];
         MER_LED[4 * i + 2] = f[2];
         MER_LED[4 * i + 3] = (uint8_t)(h ? h : 1);  // 0 hiesse "die der Leiste"; eine dunkle LED hat Farbe 0
     }
-    MER_LED_LEN = st->led_len;
+    MER_LED_LEN = st->led_len & 0x7F;               // 128 steht dort als 0
     MER_LED_CTL = ctl;
     MER_LED_HELL = st->led_hell;
     MER_LED_ART = 0x02;
@@ -1156,10 +1161,11 @@ static void leiste_vom_rechner(CoreCtx *c, bool immer)
     c->io->wr(MER_LS_STATUS, 0);                    // die Quittung (ein Umschalter in mer_regs)
     for (int w = 0; w < 1000 && (c->io->rd(MER_LS_STATUS) & 2) == echo; w++) {
     }
-    st->led_len = c->io->rd(MER_LS_LAENGE) & 0x3F;
+    st->led_len = c->io->rd(MER_LS_LAENGE);
     st->led_ctl = c->io->rd(MER_LS_SCHALTER) & 1;
     st->led_hell = c->io->rd(MER_LS_HELL) & 0x1F;
-    int n = (st->led_len == 0 || st->led_len > 32) ? 32 : st->led_len;
+    if (st->led_len == 0 || st->led_len > 128) st->led_len = 128;
+    int n = st->led_len;
     for (int i = 0; i < n; i++)
         for (int k = 0; k < 3; k++) st->led[i][k] = c->io->rd(MER_LS_FARBE + 4 * i + k);
     leiste_ausgeben(c);
@@ -1305,10 +1311,11 @@ static int op_leds_modus(CoreCtx *c, const OpArgs &a, OpOut &)
 static const char *st_leiste(CoreCtx *c)
 {
     MerState *st = mer_state(c);
-    snprintf(st->text, sizeof(st->text), "modus=%u gesendet=%u len=%u ctl=%u hell=%u treiben=%u led0=%02X%02X%02X led12=%02X%02X%02X vu=%u/%u",
+    const int letzte = (st->led_len ? st->led_len : 128) - 1;
+    snprintf(st->text, sizeof(st->text), "modus=%u gesendet=%u len=%u ctl=%u hell=%u treiben=%u led0=%02X%02X%02X led12=%02X%02X%02X vu=%u/%u letzte=%02X%02X%02X",
              st->led_modus, (unsigned)st->aus_zahl, st->led_len, st->aus_ctl, st->led_hell, st->led_bis != 0,
              st->led[0][0], st->led[0][1], st->led[0][2], st->led[12][0], st->led[12][1], st->led[12][2],
-             st->vu_an[0], st->vu_an[1]);
+             st->vu_an[0], st->vu_an[1], st->led[letzte][0], st->led[letzte][1], st->led[letzte][2]);
     return st->text;
 }
 

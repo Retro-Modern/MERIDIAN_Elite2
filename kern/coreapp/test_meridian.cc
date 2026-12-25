@@ -102,7 +102,7 @@ struct MerIo : FakeIo {
     // Seite A von mer_regs (Lauf 26): die Leiste des Rechners ($CE80). Eigenes Feld, sonst fiele sie auf Seite 0 (0xFFF).
     // STATUS b0 GEAENDERT, b1 ECHO: die Quittung (Schreiben auf 0xA203) loescht b0 und schaltet b1 sofort um.
     uint8_t seite_a[0x1000] = {};
-    int quittungen = 0, echo_in = 0, zu_frueh = 0;
+    int quittungen = 0, echo_in = 0, zu_frueh = 0, farbe_max = -1;
     void wr(uint32_t reg, uint8_t v)
     {
         if ((reg & 0xF000) == 0xA000) {
@@ -119,6 +119,7 @@ struct MerIo : FakeIo {
     {
         if ((reg & 0xF000) == 0xA000) {
             uint32_t o = reg & 0xFFF;
+            if (o < 0x200 && (int)o > farbe_max) farbe_max = (int)o;
             if (o == 0x203 && echo_in && --echo_in == 0) seite_a[0x203] = (uint8_t)((seite_a[0x203] & ~1) ^ 2);   // wie mer_leds: erst nach einigen Takten
             else if (o < 0x203 && echo_in) zu_frueh++;                                                           // vor dem ECHO kopiert
             return seite_a[o];
@@ -763,6 +764,50 @@ int main()
         CHECK(voll - halb >= 6 && voll - halb <= 8);                 // 6 dB bei 3,5 dB je LED
         CHECK_EQ(pegel_viertel(0xFFFF, 64), 256);                    // eine lange Leiste wird auch voll
         CHECK(pegel_viertel(0x7FFF, 64) > 200 && pegel_viertel(0x7FFF, 64) < 230);
+    }
+
+    // ---- die Tastatur des C64 Ultimate: kein Helligkeitsfeld, die Farbe selbst wird gedimmt (25.12.2026)
+    {
+        uint8_t f[3] = { 0x40, 0x20, 0x00 };
+        CHECK_EQ(leiste_tastatur(f, 31), 31); CHECK_EQ(f[0], 0x40); CHECK_EQ(f[1], 0x20); CHECK_EQ(f[2], 0);   // volle Helligkeit: unveraendert
+        uint8_t w[3] = { 255, 128, 1 };
+        CHECK_EQ(leiste_tastatur(w, 16), 31); CHECK_EQ(w[0], 132); CHECK_EQ(w[1], 66); CHECK_EQ(w[2], 1);
+        uint8_t z[3] = { 255, 255, 255 };
+        CHECK_EQ(leiste_tastatur(z, 0), 0); CHECK_EQ(z[0], 0);
+        int schlecht = 0;
+        for (int hell = 0; hell <= 31; hell++)
+            for (int v = 0; v < 256; v++) {
+                uint8_t c3[3] = { (uint8_t)v, 0, 0 };
+                leiste_tastatur(c3, hell);
+                int d = c3[0] * 62 - v * hell * 2;
+                if (d > 31 || d < -31) schlecht++;
+            }
+        CHECK_EQ(schlecht, 0);
+    }
+
+    // ---- 70 LEDs ueber die Seite $CE80 (Tastatur des C64 Ultimate) und die Grenzen der Laenge
+    {
+        Rig r;
+        CHECK(r.boot());
+        auto dienst = [&]() { ops_call(&r.c, "meridian.dienst", 0, 0, &res); };
+        // jede Laenge 1..128: die letzte LED traegt ihre eigene Farbe (also wird jede LED einmal geprueft), nichts dahinter wird gelesen
+        for (int i = 0; i < 128; i++) r.io.led(i, (uint8_t)(i + 1), (uint8_t)(0x80 + i), (uint8_t)(0xF0 - i));
+        int falsch = 0, zu_weit = 0;
+        for (int n = 1; n <= 128; n++) {
+            r.io.farbe_max = -1;
+            r.io.leiste(n, 1, 31);
+            dienst();
+            char soll[40];
+            snprintf(soll, sizeof(soll), "len=%d ", n);
+            const char *t = ops_state(&r.c, "meridian.leiste");
+            if (!t || !strstr(t, soll)) falsch++;
+            snprintf(soll, sizeof(soll), " letzte=%02X%02X%02X", n, (0x80 + n - 1) & 255, (0xF0 - (n - 1)) & 255);
+            if (!t || !strstr(t, soll)) falsch++;
+            if (r.io.farbe_max != 4 * (n - 1) + 2) zu_weit++;
+        }
+        CHECK_EQ(falsch, 0);
+        CHECK_EQ(zu_weit, 0);
+        CHECK_EQ(r.io.zu_frueh, 0);
     }
 
     // ---- Leiste im Dienst (Gegenpruefung 21.11.2026, Runde 2): kopieren nur nach GEAENDERT, senden nur bei einer Aenderung,
