@@ -1074,15 +1074,24 @@ static const char *st_bild(CoreCtx *c)
 }
 
 // LED-Leisten (kern/trx/bling_io.v): Farben je LED ab 0x10100600 (4 Bytes je LED: R, G, B, Helligkeit 0..31, 0 = die der Leiste),
+// 64 LEDs je Seite, 0x10100904 waehlt sie (0: LED 0..63, 1: 64..127). Ab 0x10100700 liegt der I2C-Baustein der Platine: dorthin
+// darf hier nie geschrieben werden (die Fassung 2026.12.25 tat es ab LED 64),
 // 0x10100900 Laenge des Rahmens, 0x10100901 b0 an, b1 auch die 71. LED (sonst das Betriebslaempchen des Hosts),
 // 0x10100902 Helligkeit der Gehaeuseleiste (APA102, 0..31). Dieselben Farben gehen an die WS2812-Kette der C64U-Tastatur
 // (seit Lauf 24) und an die Gehaeuseleiste der Elite II (seit Lauf 25, 24 LEDs nach Gideons Einstellung).
 // Mit einem Bitstrom vor Lauf 24 schreiben die Operationen ins Leere (Alex' bling_io ignoriert die Register).
-#define MER_LED ((volatile uint8_t *)0x10100600u)
-#define MER_LED_LEN (*(volatile uint8_t *)0x10100900u)
-#define MER_LED_CTL (*(volatile uint8_t *)0x10100901u)
-#define MER_LED_HELL (*(volatile uint8_t *)0x10100902u)
-#define MER_LED_ART  (*(volatile uint8_t *)0x10100903u)
+#define MER_LED       0x10100600u
+#define MER_LED_LEN   0x10100900u
+#define MER_LED_CTL   0x10100901u
+#define MER_LED_HELL  0x10100902u
+#define MER_LED_ART   0x10100903u
+#define MER_LED_SEITE 0x10100904u
+#ifdef __riscv
+static inline void led_wr(uint32_t adr, uint8_t v) { *(volatile uint8_t *)adr = v; }
+#else
+void (*mer_led_spur)(uint32_t adr, uint8_t v);      // der Test auf dem Mac sieht jeden Zugriff (test_meridian.cc)
+static inline void led_wr(uint32_t adr, uint8_t v) { if (mer_led_spur) mer_led_spur(adr, v); }
+#endif
 
 // Die Gehaeuseleiste (APA102/SK9822) behaelt ihr letztes Bild, solange kein Takt kommt - auch ueber einen Neustart des Kerns
 // und das Verlassen hinweg. Darum wird sie nur nach einer Aenderung getrieben: 25 ms lang (led_bis), dann liegen die
@@ -1111,22 +1120,22 @@ static void leiste_ausgeben(CoreCtx *c, bool immer = false)
     memcpy(st->aus_led, st->led, sizeof(st->led));
     st->aus_len = st->led_len; st->aus_ctl = ctl; st->aus_hell = st->led_hell; st->aus_gueltig = true;
     st->aus_zahl++;
-#ifdef __riscv
     int n = st->led_len ? st->led_len : 128;
     const bool tastatur = leiste_ist_tastatur(c);
     for (int i = 0; i < n; i++) {
         uint8_t f[3] = { st->led[i][0], st->led[i][1], st->led[i][2] };
         int h = tastatur ? leiste_tastatur(f, st->led_hell) : leiste_normal(f, st->led_hell);
-        MER_LED[4 * i + 0] = f[0];
-        MER_LED[4 * i + 1] = f[1];
-        MER_LED[4 * i + 2] = f[2];
-        MER_LED[4 * i + 3] = (uint8_t)(h ? h : 1);  // 0 hiesse "die der Leiste"; eine dunkle LED hat Farbe 0
+        if (!(i & 63)) led_wr(MER_LED_SEITE, (uint8_t)(i >> 6));
+        const uint32_t a = MER_LED + 4 * (i & 63);
+        led_wr(a + 0, f[0]);
+        led_wr(a + 1, f[1]);
+        led_wr(a + 2, f[2]);
+        led_wr(a + 3, (uint8_t)(h ? h : 1));        // 0 hiesse "die der Leiste"; eine dunkle LED hat Farbe 0
     }
-    MER_LED_LEN = st->led_len & 0x7F;               // 128 steht dort als 0
-    MER_LED_CTL = ctl;
-    MER_LED_HELL = st->led_hell;
-    MER_LED_ART = 0x02;
-#endif
+    led_wr(MER_LED_LEN, st->led_len & 0x7F);        // 128 steht dort als 0
+    led_wr(MER_LED_CTL, ctl);
+    led_wr(MER_LED_HELL, st->led_hell);
+    led_wr(MER_LED_ART, 0x02);
     // nach der Zeit, nicht nach Dienstaufrufen: die kommen bei einer Folge von Auftraegen in Bruchteilen einer ms (o.more),
     // und bling_io schaltet erst an der naechsten Rahmengrenze ein (Gegenpruefung 21.11.2026). 25 ms sind mindestens acht
     // ganze Rahmen; ein SK9822 zeigt einen Rahmen erst mit dem Startrahmen des naechsten.
@@ -1145,7 +1154,7 @@ static void leiste_dunkel(CoreCtx *c)
     leiste_ausgeben(c, true);
 #ifdef __riscv
     c->io->delay_ms(15);                            // ganze Rahmen: bis zur Rahmengrenze 2,7 ms, dann mindestens vier
-    MER_LED_ART = 0x00;
+    led_wr(MER_LED_ART, 0x00);
 #endif
     st->led_bis = 0;
 }
@@ -1234,7 +1243,7 @@ static void leiste_dienst(CoreCtx *c)
     if (st->led_bis && (int32_t)(jetzt - st->led_bis) >= 0) {
         st->led_bis = 0;
 #ifdef __riscv
-        MER_LED_ART = 0x00;
+        led_wr(MER_LED_ART, 0x00);
 #endif
     }
 }

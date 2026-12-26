@@ -23,6 +23,18 @@ extern "C" void meridian_mausrad(int rasten);       // meridian.cc, ruft sonst u
 extern const CoreDesc meridian_desc;              // steht nach einbau.sh auch in cores.h
 const CoreDesc *const core_table[] = { &meridian_desc, 0 };
 
+// Was bei der LED-Schaltung wirklich ankommt: der Dekoder des Hosts (ultimate_sys.vhd; die Regel prueft sim/leds/dekoder.py gegen
+// die Quelle) und die Register von kern/trx/bling_io.v. Ein Zugriff daneben trifft fremde Hardware (0x700: I2C der Platine).
+extern void (*mer_led_spur)(uint32_t adr, uint8_t v);
+static struct { uint8_t farbe[128][4]; uint8_t reg[5]; int daneben; } g_bling;
+static void bling_modell(uint32_t adr, uint8_t v)
+{
+    uint32_t o = adr - 0x10100000u;
+    if (o >= 0x600 && o <= 0x6FF) g_bling.farbe[(g_bling.reg[4] & 1) * 64 + ((o >> 2) & 63)][o & 3] = v;
+    else if (o >= 0x900 && o <= 0x904) g_bling.reg[o - 0x900] = v;
+    else g_bling.daneben++;
+}
+
 // wie kern/trx/mer_regs.v: der Kopf bis 0x09F gehoert Host und Anwendung (CAPS, IRQ, DDR_CAL)
 #define T_STATUS      0x0A4
 #define T_POLL_LO     0x0AC
@@ -792,8 +804,10 @@ int main()
         auto dienst = [&]() { ops_call(&r.c, "meridian.dienst", 0, 0, &res); };
         // jede Laenge 1..128: die letzte LED traegt ihre eigene Farbe (also wird jede LED einmal geprueft), nichts dahinter wird gelesen
         for (int i = 0; i < 128; i++) r.io.led(i, (uint8_t)(i + 1), (uint8_t)(0x80 + i), (uint8_t)(0xF0 - i));
-        int falsch = 0, zu_weit = 0;
+        int falsch = 0, zu_weit = 0, dunkel = 0, daneben = 0;
         for (int n = 1; n <= 128; n++) {
+            memset(&g_bling, 0, sizeof(g_bling));
+            mer_led_spur = bling_modell;
             r.io.farbe_max = -1;
             r.io.leiste(n, 1, 31);
             dienst();
@@ -804,9 +818,21 @@ int main()
             snprintf(soll, sizeof(soll), " letzte=%02X%02X%02X", n, (0x80 + n - 1) & 255, (0xF0 - (n - 1)) & 255);
             if (!t || !strstr(t, soll)) falsch++;
             if (r.io.farbe_max != 4 * (n - 1) + 2) zu_weit++;
+            // jede LED kommt in der Schaltung an, mit ihrer eigenen Farbe, und keine dahinter
+            for (int i = 0; i < 128; i++) {
+                uint8_t f[3] = { (uint8_t)(i + 1), (uint8_t)(0x80 + i), (uint8_t)(0xF0 - i) };
+                int h = leiste_normal(f, 31);
+                if (i >= n) { f[0] = f[1] = f[2] = 0; h = 0; }
+                if (memcmp(g_bling.farbe[i], f, 3) || g_bling.farbe[i][3] != h) dunkel++;
+            }
+            if (g_bling.reg[0] != (n & 127) || g_bling.reg[1] != 1 || g_bling.reg[3] != 2) dunkel++;
+            daneben += g_bling.daneben;
         }
         CHECK_EQ(falsch, 0);
         CHECK_EQ(zu_weit, 0);
+        CHECK_EQ(dunkel, 0);
+        CHECK_EQ(daneben, 0);                        // nie auf fremde Hardware
+        mer_led_spur = 0;
         CHECK_EQ(r.io.zu_frueh, 0);
     }
 

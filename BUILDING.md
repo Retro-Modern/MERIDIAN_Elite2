@@ -13,8 +13,8 @@ only what the MERIDIAN adds. The rest comes from two other repositories:
 
 The releases of 2026-11-28 and 2026-12-14 were built from TRX64U-MultiCore commit
 `135d71b` (v0.2.0-65) and MERIDIAN_MiSTer commit `ab30be0`, and run under
-host 0.2.1 (the first) and 0.3.1 (both). The cores 2026.12.24 and 2026.12.25
-use the same commits and were tested with host 0.3.6. Comments and script messages are in German.
+host 0.2.1 (the first) and 0.3.1 (both). The cores 2026.12.24, 2026.12.25 and
+2026.12.26 use the same commits and were tested with host 0.3.6. Comments and script messages are in German.
 
 ## What is in `kern/`
 
@@ -29,7 +29,7 @@ use the same commits and were tested with host 0.3.6. Comments and script messag
 | `rtl-patch/*.patch`, `patchen.sh` | the changes to `meridian_core.sv`, `pinsel.sv` and `kran.sv` (chip RAM in DDR2 with wait states, glow line buffers in block RAM, column copy for SCHUB) |
 | `rtl-neu/orgel.sv` | a smaller ORGEL: the same sound, about 40 % fewer LUTs |
 | `schub/` | SCHUB, the RISC-V co-processor (VexRiscv, 32 KiB instruction / 16 KiB data cache) |
-| `mono/build_mono.tcl` | the Vivado build; `nachplatzieren.tcl` tries further placements when timing misses, `feinschliff.tcl` reroutes the last failing nets, `inkrement.tcl` reuses the placement of an earlier routed build |
+| `mono/build_mono.tcl` | the Vivado build; `opt.tcl` runs `opt_design` alone with a chosen directive; `nachplatzieren.tcl` tries further placements when timing misses, `feinschliff.tcl` reroutes the last failing nets, `inkrement.tcl` reuses the placement of an earlier routed build |
 | `mono/rom_dump.tcl`, `rom_tausch.py`, `rom_tausch.tcl`, `cor_bit.py` | swap only the ROM contents in a routed checkpoint, without a new place and route |
 | `coreapp/` | the MERIDIAN part of the core application (`meridian.cc`: menu, media, settings, DRAHT bridge on TCP 8160), `einbau.sh` puts it into a TRX64U checkout, `bauen.sh` builds it, `test.sh` tests the descriptor |
 
@@ -72,6 +72,14 @@ tries further placements from the routed checkpoint, and
 `mono/feinschliff.tcl` reroutes only the last few failing nets (the cores
 2026.12.24 and 2026.12.25 needed both). The result is
 `build_mono_meridian/meridian_mono.bit`.
+
+When placement itself fails or timing misses by a lot, make room first:
+stop after synthesis (`TRX_STOP=synth`), run `mono/opt.tcl` with
+`TRX_OPT=ExploreArea` (it reads `synth.dcp` from `TRX_QUELLE` and writes
+`opt.dcp` to `TRX_BUILD`), then `mono/nachplatzieren.tcl` with
+`TRX_DIRS=Explore`. The core 2026.12.26 was built this way and met timing in
+the first pass. `TRX_SYNTH=AreaOptimized_high` for `build_mono.tcl` saves
+more LUTs (about 4.5 %) and met timing as well in our runs.
 
 After a small RTL change `mono/inkrement.tcl` is the better way: it takes
 the new `opt.dcp` (`TRX_BUILD`) and reuses placement and routing of an

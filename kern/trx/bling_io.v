@@ -6,8 +6,10 @@
 // bis auf seinen letzten Teil, der Muell in 0x900.. schreibt (der schaltet hier die eigenen Farben ein).
 //
 // Neu (die Anwendung schreibt Bytes nach 0x10100000 + addr):
-//   0x600-0x7FF  Farben: LED i auf 0x600 + 4*i, +0 Rot, +1 Gruen, +2 Blau, +3 Helligkeit dieser LED auf der Gehaeuseleiste
-//                (0..31; 0 = die von 0x902), i = 0..127. Lesen gibt 0. Die Helligkeit je LED gibt es seit Lauf 26: die
+//   0x600-0x6FF  Farben der 64 LEDs der Seite 0x904: LED 64*Seite + i auf 0x600 + 4*i, +0 Rot, +1 Gruen, +2 Blau, +3 Helligkeit
+//                dieser LED auf der Gehaeuseleiste (0..31; 0 = die von 0x902). Lesen gibt 0.
+//                Seiten seit 25.12.2026 abends: bis dahin lagen LED 64..127 auf 0x700-0x7FF. Dorthin laesst ultimate_sys.vhd nichts durch,
+//                und 0x700-0x70F ist der I2C-Baustein der Platine (app_i2c.v) - LED 64..69 blieben dunkel. Die Helligkeit je LED gibt es seit Lauf 26: die
 //                Leiste summt, wenn sie Farbkanaele per PWM dimmt, das 5-Bit-Feld dimmt still (LIESMICH, Lauf 25). Die
 //                Anwendung stellt darum den hellsten Kanal auf 255 und dimmt hier.
 //   0x900        Zahl der LEDs mit eigener Farbe (1..128, 0 = 128); nach dem Reset 71. Gesendet werden immer mindestens
@@ -17,6 +19,7 @@
 //   0x903        Gehaeuseleiste: b1 Pins treiben (sonst still auf 0, wie bei Alex; nach dem Reset 0; bei APA102 wirkt es erst
 //                an der naechsten Rahmengrenze, sonst bekaeme die erste LED ein halbes Wort - seit Lauf 26),
 //                b0 Art: 0 APA102 (Takt + Daten), 1 WS2812 (nur LED_DATA, dieselbe Kette wie BLING_LED)
+//   0x904        b0 Seite des Farbfensters: 0 = LED 0..63, 1 = LED 64..127; nach dem Reset 0
 // Zwei Leisten aus demselben Speicher: BLING_LED ist die WS2812-Kette der C64U-Tastatur (70 + Laempchen). Die Ultimate 64
 // Elite II hat die nicht; dort leuchtet nur die Gehaeuseleiste an LED_DATA/LED_CLOCK (M15/R14), APA102 mit Takt oder WS2812.
 // Gideons gespeicherte Einstellung auf dem Pruefgeraet (Flash-Sicherung 20.11.2026, Satz "SDEL"): APA102, 24 LEDs, Modus
@@ -37,7 +40,7 @@
 //                         LOCK down, b0 shift lock off (write: the menu's
 //                         scan sees no SHIFT from it)
 //                +3 IRQEN b0: ITU high IRQ 4 while data is available
-//   (Alex: everything else ignored, OPT-bling. Hier gilt fuer 0x600-0x7FF und 0x900-0x903 der Kopf oben; Lesen gibt 0.)
+//   (Alex: everything else ignored, OPT-bling. Hier gilt fuer 0x600-0x6FF und 0x900-0x904 der Kopf oben; Lesen gibt 0.)
 // BLING_LED carries a fixed WS2812 frame, refreshed all the time: 70 LEDs
 // dark, the 71st is the C64U's power lamp (T159 D3/D4/D5, every core):
 //   lamp_en = 0: dark, amber while SHIFT LOCK is locked
@@ -113,7 +116,9 @@ module bling_io #(
     always @(*) rdata = rsel ? rx_rdata : 8'h00;
 
     // ---- Farbspeicher (Lauf 24) ----
-    wire       sel_col = addr[11:9] == 3'b011;          // 0x600-0x7FF
+    wire       sel_col = addr[11:8] == 4'h6;            // 0x600-0x6FF, mehr laesst ultimate_sys.vhd nicht durch
+    reg        seite = 1'b0;                            // 0x904: LED 64..127
+    wire [6:0] sadr  = {seite, addr[7:2]};
     reg  [7:0] mem_r [0:127], mem_g [0:127], mem_b [0:127];
     reg  [4:0] mem_h [0:127];                           // Helligkeit je LED (Lauf 26), nur fuer die Gehaeuseleiste
     integer z;
@@ -125,10 +130,10 @@ module bling_io #(
     reg        treiben = 1'b0;                          // 0x903 b1: die Pins der Gehaeuseleiste ueberhaupt treiben
     always @(posedge clk) begin
         if (we && sel_col) case (addr[1:0])
-            2'd0: mem_r[addr[8:2]] <= wdata;
-            2'd1: mem_g[addr[8:2]] <= wdata;
-            2'd2: mem_b[addr[8:2]] <= wdata;
-            2'd3: mem_h[addr[8:2]] <= wdata[4:0];
+            2'd0: mem_r[sadr] <= wdata;
+            2'd1: mem_g[sadr] <= wdata;
+            2'd2: mem_b[sadr] <= wdata;
+            2'd3: mem_h[sadr] <= wdata[4:0];
         endcase
     end
     always @(posedge clk) begin
@@ -136,7 +141,8 @@ module bling_io #(
         if (we && addr == 12'h901) ctl <= wdata[1:0];
         if (we && addr == 12'h902) hell <= wdata[4:0];
         if (we && addr == 12'h903) begin ws <= wdata[0]; treiben <= wdata[1]; end
-        if (rst) begin len <= 7'd71; ctl <= 2'b00; hell <= 5'd31; ws <= 1'b0; treiben <= 1'b0; end
+        if (we && addr == 12'h904) seite <= wdata[0];
+        if (rst) begin len <= 7'd71; ctl <= 2'b00; hell <= 5'd31; ws <= 1'b0; treiben <= 1'b0; seite <= 1'b0; end
     end
 
     // ---- der WS2812-Rahmen, G R B je LED; die 71. (Index 70) ist das Betriebslaempchen ----
@@ -227,7 +233,7 @@ module bling_io #(
     reg        treiben_f = 1'b0;                        // treiben, uebernommen an der Rahmengrenze
     reg [31:0] a_sh = 32'h00000000;
     wire       a_wahl = we && sel_col;
-    wire [6:0] a_adr  = a_wahl ? addr[8:2] : a_naechste;
+    wire [6:0] a_adr  = a_wahl ? sadr : a_naechste;
     always @(posedge clk) if (!a_wahl) begin a_puf <= {mem_b[a_adr], mem_g[a_adr], mem_r[a_adr]}; a_hpuf <= mem_h[a_adr]; end
     always @(posedge clk) begin
         a_div <= a_div + 5'd1;

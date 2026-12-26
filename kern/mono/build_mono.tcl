@@ -116,7 +116,11 @@ read_xdc $hd/gtp_pins.xdc
 read_xdc $hd/usb_pins.xdc
 
 set incs [list $core $hd]
-synth_design -top top -part $part -generic FPGA_TYPE=$fpga_type -include_dirs $incs {*}$synth_defs
+# TRX_SYNTH (Lauf 40, 26.12.2026): Direktive fuer die Synthese, z. B. AreaOptimized_high - der Chip ist nach opt zu 92 % voll,
+# und ob das Timing aufgeht, haengt dann am Platzieren (Lauf 39: sechs Versuche, keiner). Leer = wie bisher.
+set synth_dir {}
+if {[info exists ::env(TRX_SYNTH)] && $::env(TRX_SYNTH) ne ""} { set synth_dir [list -directive $::env(TRX_SYNTH)]; puts "=== Synthese mit $synth_dir" }
+synth_design -top top -part $part -generic FPGA_TYPE=$fpga_type -include_dirs $incs {*}$synth_defs {*}$synth_dir
 set mer_clk [get_clocks -quiet -of_objects [get_pins -quiet -hier -filter {NAME =~ *mer/mmcm/CLKOUT*}]]
 puts "=== MERIDIAN-Takte: $mer_clk"
 if {[llength $mer_clk]} { set_clock_groups -asynchronous -group $mer_clk }
